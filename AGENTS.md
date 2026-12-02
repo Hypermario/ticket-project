@@ -34,7 +34,11 @@ are verified in the acceptance tests. Never trust the model for them.
   `>= 0.75.0` in `uv.lock`). No LangChain, no Deep Agents, no Strands.
 - Model IDs never appear in application code. Only the LiteLLM aliases
   (`sonnet`, `haiku`, `titan-embed`), configured in `litellm/config.yaml`.
-  Migrating a model is a gateway config change, never a code change.
+  Migrating a model or provider is a gateway config change, never a code
+  change. Current targets: Mistral (personal account) for testing;
+  Bedrock (commented block in the config) for the final MVP.
+- The `.env` file carries `MISTRAL_API_KEY` for the local gateway; it is
+  gitignored and must never be committed.
 - docling-serve via HTTP only. The docling Python library must not be a
   dependency. Only .docx accepted, reject everything else explicitly.
 - The pinned instance is docling-serve v1.41.0: conversion answers JSON

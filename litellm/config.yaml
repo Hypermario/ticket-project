@@ -1,23 +1,48 @@
-# LiteLLM gateway configuration (technical reference section 2.1).
-# Application code only ever sees the aliases (sonnet, haiku, titan-embed).
-# Migrating the generation model is a change in this file, nothing else.
+# LiteLLM gateway configuration.
 #
-# Claude Sonnet 4.5 is Legacy on Bedrock, shutdown announced 2027-04-08:
-# the P1 calendar must carry that date.
+# Application code only ever sees the role aliases (sonnet, haiku,
+# titan-embed): switching provider or model is a change in this file,
+# nothing else.
+#
+# CURRENT TARGETS (testing, personal Mistral account, verified 2026-12-02):
+#   sonnet      -> mistral-large-2512   (closest to Claude Sonnet 4.5)
+#   haiku       -> mistral-small-2603   (closest to Claude Haiku 4.5)
+#   titan-embed -> mistral-embed        (1024 dims, == EMBEDDING_DIM)
+#
+# FINAL MVP TARGETS (Bedrock, blocked for now: no AWS access in the test
+# environment). Swap the mistral entries for the block below when access
+# is available; nothing else changes. Claude Sonnet 4.5 is Legacy on
+# Bedrock with shutdown announced 2027-04-08 (P1 calendar).
+#
+# ---
+# model_list:
+#   - model_name: sonnet
+#     litellm_params:
+#       model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0
+#       aws_region_name: os.environ/AWS_REGION
+#   - model_name: haiku
+#     litellm_params:
+#       model: bedrock/anthropic.claude-haiku-4-5-20251001-v1:0
+#       aws_region_name: os.environ/AWS_REGION
+#   - model_name: titan-embed
+#     litellm_params:
+#       model: bedrock/amazon.titan-embed-text-v2:0
+#       aws_region_name: os.environ/AWS_REGION
+# ---
 
 model_list:
   - model_name: sonnet
     litellm_params:
-      model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0
-      aws_region_name: os.environ/AWS_REGION
+      model: mistral/mistral-large-2512
+      api_key: os.environ/MISTRAL_API_KEY
   - model_name: haiku
     litellm_params:
-      model: bedrock/anthropic.claude-haiku-4-5-20251001-v1:0
-      aws_region_name: os.environ/AWS_REGION
+      model: mistral/mistral-small-2603
+      api_key: os.environ/MISTRAL_API_KEY
   - model_name: titan-embed
     litellm_params:
-      model: bedrock/amazon.titan-embed-text-v2:0
-      aws_region_name: os.environ/AWS_REGION
+      model: mistral/mistral-embed
+      api_key: os.environ/MISTRAL_API_KEY
 
 litellm_settings:
   drop_params: true

@@ -54,7 +54,8 @@ services:
     volumes:
       - ./litellm/config.yaml:/etc/litellm/config.yaml:ro
     environment:
-      AWS_REGION: ${AWS_REGION:-eu-west-3}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      # Bedrock switch (final MVP): add AWS_REGION + credentials here.
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
     ports:
       - "4000:4000"

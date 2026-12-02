@@ -69,10 +69,15 @@ order. Deviations taken for the MVP are recorded here too.
 
 ## Watch
 
+- [ ] Bedrock verification (technical reference section 12, items 5 and 6)
+      still pending: no AWS access in the test environment. Local testing
+      runs on a personal Mistral account through the same LiteLLM aliases
+      (sonnet -> mistral-large-2512, haiku -> mistral-small-2603,
+      titan-embed -> mistral-embed, all verified live 2026-12-02;
+      mistral-embed returns exactly 1024 dimensions). Swapping to Bedrock
+      is a litellm/config.yaml change only.
 - [ ] Generation model (Claude Sonnet 4.5) is Legacy on Bedrock, shutdown
       announced 2027-04-08: migrate the `sonnet` alias target before then
       (gateway config change only).
 - [ ] pydantic-ai releases weekly: read the changelog at every bump, test in
       staging before landing a new pin.
-- [ ] Titan V2: verify len(embedding) == 1024 on the first real gateway call
-      (no AWS credentials were available during the initial verification).
