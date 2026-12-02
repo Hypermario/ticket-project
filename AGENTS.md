@@ -44,7 +44,12 @@ are verified in the acceptance tests. Never trust the model for them.
 - The pinned instance is docling-serve v1.41.0: conversion answers JSON
   with `document.md_content`; chunking lives on `/v1/chunk/hybrid/file`
   and returns structured chunks (no DS markers). See the technical
-  reference, section 16.
+  reference, section 16. Beware the heading-level shift: the converted
+  markdown does not preserve the Word outline one-to-one (observed
+  title -> `##`, Heading 1 -> `###`, Heading 2 -> `####`). Which levels
+  become sections is therefore document-dependent: tune
+  `INGEST_SECTION_MIN_LEVEL` / `INGEST_SECTION_MAX_LEVEL` per document
+  and check the resulting TOC before trusting the pipeline output.
 
 ## Layout
 
