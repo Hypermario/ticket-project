@@ -1,0 +1,26 @@
+# LiteLLM gateway configuration (technical reference section 2.1).
+# Application code only ever sees the aliases (sonnet, haiku, titan-embed).
+# Migrating the generation model is a change in this file, nothing else.
+#
+# Claude Sonnet 4.5 is Legacy on Bedrock, shutdown announced 2027-04-08:
+# the P1 calendar must carry that date.
+
+model_list:
+  - model_name: sonnet
+    litellm_params:
+      model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0
+      aws_region_name: os.environ/AWS_REGION
+  - model_name: haiku
+    litellm_params:
+      model: bedrock/anthropic.claude-haiku-4-5-20251001-v1:0
+      aws_region_name: os.environ/AWS_REGION
+  - model_name: titan-embed
+    litellm_params:
+      model: bedrock/amazon.titan-embed-text-v2:0
+      aws_region_name: os.environ/AWS_REGION
+
+litellm_settings:
+  drop_params: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

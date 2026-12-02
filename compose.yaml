@@ -1,0 +1,63 @@
+# Local development compose (monorepo).
+#
+# The gateway is the dev-profile service only: production LITELLM_BASE_URL
+# points at the existing gateway.
+#
+# Usage:
+#   docker compose up -d                      # db, docling-serve, api
+#   docker compose --profile dev up -d        # + local LiteLLM gateway
+
+services:
+  db:
+    # Unused by the MVP pipeline (no persistence yet); kept ready for the
+    # persistence phase (see TODO.md).
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: tickets
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d tickets"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  docling-serve:
+    image: ghcr.io/docling-project/docling-serve:v1.41.0
+    ports:
+      - "5001:5001"
+    environment:
+      DOCLING_SERVE_ENABLE_UI: "false"
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      LITELLM_BASE_URL: http://litellm:4000/v1
+      LITELLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
+      MODEL_NAME: sonnet
+      DOCLING_SERVE_URL: http://docling-serve:5001
+    depends_on:
+      docling-serve:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    profiles: ["dev"]
+    command: ["--config", "/etc/litellm/config.yaml", "--port", "4000"]
+    volumes:
+      - ./litellm/config.yaml:/etc/litellm/config.yaml:ro
+    environment:
+      AWS_REGION: ${AWS_REGION:-eu-west-3}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
+    ports:
+      - "4000:4000"
+
+volumes:
+  pgdata:
