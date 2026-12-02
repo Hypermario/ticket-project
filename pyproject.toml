@@ -18,6 +18,11 @@ dev = [
     "pytest-asyncio>=0.24",
     "pyright>=1.1",
 ]
+frontend = [
+    "streamlit>=1.40",
+    "httpx",
+    "pydantic",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -27,7 +32,7 @@ build-backend = "hatchling.build"
 packages = ["app"]
 
 [tool.pyright]
-include = ["app", "tests"]
+include = ["app", "tests", "web"]
 typeCheckingMode = "strict"
 reportImplicitOverride = "error"
 reportUnusedCallResult = "none"

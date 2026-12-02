@@ -26,15 +26,24 @@ never in code.
 ## Development
 
 ```
-uv sync --frozen
-uv run pytest -q      # 16 deterministic tests, no LLM, no services
+uv sync --all-groups --frozen
+uv run pytest -q      # 23 deterministic tests, no LLM, no services
 uv run pyright        # strict, zero errors
 
-docker compose up -d  # docling-serve + api (+ pgvector db, unused yet)
+docker compose up -d  # docling-serve + api + web (+ pgvector db, unused yet)
 docker compose --profile dev up -d   # + local LiteLLM gateway
-curl -F spec=@spec.docx localhost:8000/generate | jq
 ```
 
-The gateway profile needs `AWS_REGION` and working Bedrock credentials on
-the host; the production deployment points `LITELLM_BASE_URL` at the
-existing gateway instead.
+Then open the Streamlit frontend at http://localhost:8501:
+
+- **Generate** tab: upload a .docx, run the pipeline, see the Epics,
+  stories, acceptance criteria and ambiguities.
+- **Saved runs** tab: browse every past run from `./runs` (bind-mounted
+  read-only) — results are audited from disk, never regenerated.
+
+All host ports are bound to 127.0.0.1: the unauthenticated API sits behind
+your reverse proxy or SSH tunnel, not on the network.
+
+The gateway profile needs `MISTRAL_API_KEY` in `.env` (gitignored) and
+working credentials on the host; the production deployment points
+`LITELLM_BASE_URL` at the existing gateway instead.

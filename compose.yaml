@@ -19,7 +19,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d tickets"]
       interval: 5s
@@ -29,7 +29,7 @@ services:
   docling-serve:
     image: ghcr.io/docling-project/docling-serve:v1.41.0
     ports:
-      - "5001:5001"
+      - "127.0.0.1:5001:5001"
     environment:
       DOCLING_SERVE_ENABLE_UI: "false"
     restart: unless-stopped
@@ -50,7 +50,7 @@ services:
       # never by re-running the pipeline
       - ./runs:/data/runs
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   litellm:
     image: ghcr.io/berriai/litellm:main-stable
@@ -63,7 +63,22 @@ services:
       # Bedrock switch (final MVP): add AWS_REGION + credentials here.
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    environment:
+      API_BASE_URL: http://api:8000
+      RUNS_DIR: /data/runs
+    volumes:
+      # read-only: saved runs are browsed from disk, never regenerated
+      - ./runs:/data/runs:ro
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8501:8501"
 
 volumes:
   pgdata:
