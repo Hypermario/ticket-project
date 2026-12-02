@@ -40,6 +40,7 @@ from app.agent.schemas import (
 from app.config import settings
 from app.ingest.convert import DoclingServeClient
 from app.ingest.sections import parse_sections
+from app.runs import RunStore
 
 MAX_ATTEMPTS = 3
 
@@ -172,53 +173,84 @@ def validate_docx(spec: UploadFile) -> None:
 
 
 async def generate(spec: UploadFile) -> GenerateResponse:
-    """The whole pipeline, start to result, in one call."""
+    """The whole pipeline, start to result, in one call.
+
+    Everything is saved to the run store as it happens (RUNS_DIR): the
+    converted markdown, the sections, the plan, each module draft, the
+    final result, and the stage that failed if anything fails. Debug and
+    audit from the saved run, never by re-running the pipeline.
+    """
     validate_docx(spec)
     fingerprint = _fingerprint(spec)
 
-    markdown = await DoclingServeClient().convert(spec)
-    sections = parse_sections(markdown, fingerprint)
-    if not sections:
-        raise PipelineError(
-            "no sections found: the specification has no headings between "
-            f"levels {settings.ingest_section_min_level} and "
-            f"{settings.ingest_section_max_level}"
-        )
+    store = RunStore(settings.runs_dir, fingerprint)
+    store.save_request(
+        filename=spec.filename or "?",
+        fingerprint=fingerprint,
+        model_alias=settings.model_name,
+    )
+    stage = "convert"
+    try:
+        markdown = await DoclingServeClient().convert(spec)
+        store.save_markdown(markdown)
 
-    plan = await run_planner(make_planner(), sections)
+        stage = "sections"
+        sections = parse_sections(markdown, fingerprint)
+        store.save_sections(sections)
+        if not sections:
+            raise PipelineError(
+                "no sections found: the specification has no headings between "
+                f"levels {settings.ingest_section_min_level} and "
+                f"{settings.ingest_section_max_level}"
+            )
 
-    warnings: list[str] = []
-    failed_modules: list[str] = []
-    sem = asyncio.Semaphore(settings.max_concurrent_modules)
-    writer = make_writer()
+        stage = "plan"
+        plan = await run_planner(make_planner(), sections)
+        store.save_plan(plan)
 
-    async def one_module(module: Module) -> ModuleDraft | None:
-        async with sem:
-            try:
-                return await run_writer(writer, module, sections)
-            except PipelineError as exc:
-                failed_modules.append(module.module_id)
-                warnings.append(str(exc))
-                return None
+        stage = "modules"
+        warnings: list[str] = []
+        failed_modules: list[str] = []
+        sem = asyncio.Semaphore(settings.max_concurrent_modules)
+        writer = make_writer()
 
-    drafts = [
-        d
-        for d in await asyncio.gather(*(one_module(m) for m in plan.modules))
-        if d is not None
-    ]
-    if not drafts:
-        raise PipelineError(f"all module_writer runs failed: {'; '.join(warnings)}")
+        async def one_module(module: Module) -> ModuleDraft | None:
+            async with sem:
+                try:
+                    draft = await run_writer(writer, module, sections)
+                    store.save_draft(draft)
+                    return draft
+                except PipelineError as exc:
+                    failed_modules.append(module.module_id)
+                    warnings.append(str(exc))
+                    return None
 
-    draft = await run_consolidator(make_consolidator(), drafts, sections)
+        drafts = [
+            d
+            for d in await asyncio.gather(*(one_module(m) for m in plan.modules))
+            if d is not None
+        ]
+        if not drafts:
+            raise PipelineError(f"all module_writer runs failed: {'; '.join(warnings)}")
+
+        stage = "consolidate"
+        draft = await run_consolidator(make_consolidator(), drafts, sections)
+    except Exception as exc:
+        store.save_error(stage, exc)
+        raise
+
     if failed_modules:
         warnings.append(
             "modules left out of the consolidation: " + ", ".join(failed_modules)
         )
-    return GenerateResponse(
+    result = GenerateResponse(
         fingerprint=fingerprint,
         sections=sections,
         modules=[m.module_id for m in plan.modules],
         failed_modules=failed_modules,
         warnings=warnings,
         draft=draft,
+        run_dir=str(store.dir),
     )
+    store.save_result(result)
+    return result

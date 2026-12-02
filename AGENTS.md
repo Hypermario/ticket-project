@@ -15,6 +15,18 @@ Keep the implementation simple across code and pipeline. It is an MVP:
   that satisfies the route contract, take the simpler design and record
   the deviation in TODO.md.
 
+## Credits: never spend a run to look at a result
+
+Model calls cost real money on a personal account. Top-priority rule:
+
+- Every pipeline run is persisted to `RUNS_DIR` (compose binds `./runs`),
+  progressively: request, spec markdown, sections, plan, one JSON per
+  module draft, final result, and `error.json` with the failing stage.
+- Audit, debug and replay from the saved run on disk. Never re-run the
+  pipeline to answer a question a saved run can answer.
+- When you must run the pipeline, say so first and why the saved runs are
+  not enough.
+
 The two structural invariants are NOT optional simplification targets:
 
 - Partition: the union of the planner's module sections is exactly the

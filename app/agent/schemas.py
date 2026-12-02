@@ -102,3 +102,4 @@ class GenerateResponse(BaseModel):
     failed_modules: list[str]
     warnings: list[str]
     draft: TicketDraft
+    run_dir: str = ""  # where the run artifacts were persisted (RUNS_DIR)

@@ -17,6 +17,13 @@ order. Deviations taken for the MVP are recorded here too.
 - [x] Pipeline: planner (ModulePlanList, partition-checked, 3 attempts) ->
       writer fan-out (Semaphore, traceability-checked, failed modules do not
       block) -> consolidator (TicketDraft, final traceability check).
+- [x] Run persistence (credits rule): every run saved progressively to
+      RUNS_DIR (binded ./runs): request, spec.md, sections, plan,
+      drafts/{module}.json, result.json, error.json with the failing stage.
+      The response carries run_dir. Audit from disk, never by re-running.
+- [x] Local testing on the personal Mistral account through the LiteLLM
+      aliases; e2e run verified 2026-12-02 (mistral-large-2512,
+      7 sections / 7 modules / 35 epics / 110 stories, invariants green).
 
 ## Next: persistence
 

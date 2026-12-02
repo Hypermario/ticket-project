@@ -41,9 +41,14 @@ services:
       LITELLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
       MODEL_NAME: sonnet
       DOCLING_SERVE_URL: http://docling-serve:5001
+      RUNS_DIR: /data/runs
     depends_on:
       docling-serve:
         condition: service_started
+    volumes:
+      # every pipeline run is persisted here; audit runs from this folder,
+      # never by re-running the pipeline
+      - ./runs:/data/runs
     ports:
       - "8000:8000"
 

@@ -39,7 +39,10 @@ class Settings(BaseSettings):
     # Generation fan-out
     max_concurrent_modules: int = 4
 
-    # Persistence and workspace
+    # Run persistence: every run is saved once, audited from disk afterwards
+    runs_dir: Path = Path("runs")
+
+    # Persistence and workspace (later phases)
     database_url: str = "postgresql+asyncpg://app:app@db:5432/tickets"
     specs_dir: Path = Path("/data/specs")
 
