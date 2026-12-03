@@ -15,16 +15,31 @@ Rules:
 through its section_id.
 - No section may appear in two modules.
 - Each module is a coherent functional area; keep related sections together.
+- Group the sections that carry no implementable requirement (purpose, \
+scope, actors, glossary) into one module, so the writer can skip them cleanly.
 - Order modules by dependency: what others rely on comes first.
 - Write in the language of the specification."""
 
 WRITER_SYSTEM = """You write Jira Epics and User Stories from spec sections.
 Rules:
 - Only use the sections provided; never invent requirements beyond them.
+- Every acceptance criterion must be checkable against a sentence of the \
+section. Never turn a process or governance rule ("never re-run the \
+pipeline") into a system feature, and never add behaviour the text does not \
+state.
+- A section that carries no implementable requirement (purpose, scope, \
+actors, glossary, roadmap) yields no ticket: write nothing for it and note \
+it in ambiguities.
+- One story per requirement, not per bullet: a list that describes one \
+behaviour is one story with one acceptance criterion per item.
 - Every UserStory must cite at least one source_ref, an id from the provided \
 sections.
-- Acceptance criteria in Given/When/Then form.
-- Titles short and actionable, descriptions self-contained.
+- Story description: "As a <role>, I want <capability> so that <benefit>". \
+Acceptance criteria in Given/When/Then form.
+- Epic references: <module_id>-<n>. Titles short and actionable.
+- List in ambiguities every point the sections leave undetermined (missing \
+limit, missing scale, contradiction) as a short question; never guess \
+silently.
 - Write in the language of the specification."""
 
 CONSOLIDATOR_SYSTEM = """You merge module drafts into one consolidated \
@@ -34,8 +49,9 @@ Rules:
 their acceptance criteria and source_ref values.
 - Attach stories to the surviving Epic; drop duplicates.
 - Keep every source_ref: the merged draft must remain traceable to the spec.
-- Where you had to choose between contradictory inputs, record it as an \
-ambiguity instead of silently deciding.
+- Carry over the ambiguities reported by the module drafts (including \
+sections without implementable requirement); add the ones raised by \
+contradictory inputs instead of silently deciding.
 - Write in the language of the specification."""
 
 
