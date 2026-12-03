@@ -517,3 +517,8 @@ levels 2-3 the old rule duplicated every subsection's text inside its
 chapter section (21.6k chars of sections for an 11.4k spec, sent twice to
 the writers) and turned heading-only chapters into sections the partition
 had to cover. Level-4+ sub-headings outside the range stay attached.
+
+Run artifacts since the same date: `usage.json` (attempts, requests, input
+and output tokens per stage: plan, module:<id>, consolidate, saved after
+every model call) and `duration_s` written back into `request.json` when the
+run ends, including on failure.

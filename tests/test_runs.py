@@ -69,6 +69,30 @@ def test_error_saved_with_stage(tmp_path: Path) -> None:
     error = RunError.model_validate_json((store.dir / "error.json").read_text())
     assert error.stage == "plan"
     assert "partition" in error.error
+    # the duration is written back even on a failed run
+    meta = RunMeta.model_validate_json((store.dir / "request.json").read_text())
+    assert meta.duration_s is not None and meta.duration_s >= 0
+
+
+def test_usage_summed_per_stage_and_saved(tmp_path: Path) -> None:
+    from pydantic_ai.usage import RunUsage
+
+    from app.runs import StageUsage
+
+    store = make_store(tmp_path)
+    # a retry: two model calls for the planner, one for a module writer
+    store.record_usage("plan", RunUsage(requests=2, input_tokens=100, output_tokens=50))
+    store.record_usage("plan", RunUsage(requests=1, input_tokens=10, output_tokens=5))
+    store.record_usage("module:m1", RunUsage(input_tokens=20, output_tokens=10))
+
+    adapter: TypeAdapter[dict[str, StageUsage]] = TypeAdapter(dict[str, StageUsage])
+    usage = adapter.validate_json((store.dir / "usage.json").read_text())
+    assert usage["plan"] == StageUsage(
+        attempts=2, requests=3, input_tokens=110, output_tokens=55
+    )
+    assert usage["module:m1"] == StageUsage(
+        attempts=1, requests=0, input_tokens=20, output_tokens=10
+    )
 
 
 def test_same_fingerprint_twice_two_run_dirs(tmp_path: Path) -> None:

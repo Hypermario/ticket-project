@@ -74,7 +74,7 @@ def make_consolidator() -> Agent[None, TicketDraft]:
 
 
 async def run_planner(
-    planner: Agent[None, ModulePlanList], sections: list[Section]
+    planner: Agent[None, ModulePlanList], sections: list[Section], store: RunStore
 ) -> ModulePlanList:
     """Planner with the partition invariant enforced in code, retry capped."""
     history: Sequence[ModelMessage] | None = None
@@ -86,6 +86,7 @@ async def run_planner(
             message_history=history,
             usage_limits=UsageLimits(request_limit=20),
         )
+        store.record_usage("plan", result.usage)
         try:
             check_partition(result.output, sections)
             return result.output
@@ -99,7 +100,10 @@ async def run_planner(
 
 
 async def run_writer(
-    writer: Agent[None, ModuleDraft], module: Module, sections: list[Section]
+    writer: Agent[None, ModuleDraft],
+    module: Module,
+    sections: list[Section],
+    store: RunStore,
 ) -> ModuleDraft:
     """module_writer for one module, traceability enforced in code."""
     by_id = {s.section_id: s for s in sections}
@@ -113,6 +117,7 @@ async def run_writer(
             message_history=history,
             usage_limits=UsageLimits(request_limit=30),
         )
+        store.record_usage(f"module:{module.module_id}", result.usage)
         try:
             check_traceability(result.output, module.sections)
             return result.output
@@ -130,6 +135,7 @@ async def run_consolidator(
     consolidator: Agent[None, TicketDraft],
     drafts: list[ModuleDraft],
     sections: list[Section],
+    store: RunStore,
 ) -> TicketDraft:
     """Consolidation with the final traceability check against the full TOC."""
     all_ids = [s.section_id for s in sections]
@@ -143,6 +149,7 @@ async def run_consolidator(
             message_history=history,
             usage_limits=UsageLimits(request_limit=20),
         )
+        store.record_usage("consolidate", result.usage)
         try:
             check_traceability(result.output, all_ids)
             return result.output
@@ -205,7 +212,7 @@ async def generate(spec: UploadFile) -> GenerateResponse:
             )
 
         stage = "plan"
-        plan = await run_planner(make_planner(), sections)
+        plan = await run_planner(make_planner(), sections, store)
         store.save_plan(plan)
 
         stage = "modules"
@@ -217,7 +224,7 @@ async def generate(spec: UploadFile) -> GenerateResponse:
         async def one_module(module: Module) -> ModuleDraft | None:
             async with sem:
                 try:
-                    draft = await run_writer(writer, module, sections)
+                    draft = await run_writer(writer, module, sections, store)
                     store.save_draft(draft)
                     return draft
                 except PipelineError as exc:
@@ -234,7 +241,7 @@ async def generate(spec: UploadFile) -> GenerateResponse:
             raise PipelineError(f"all module_writer runs failed: {'; '.join(warnings)}")
 
         stage = "consolidate"
-        draft = await run_consolidator(make_consolidator(), drafts, sections)
+        draft = await run_consolidator(make_consolidator(), drafts, sections, store)
     except Exception as exc:
         store.save_error(stage, exc)
         raise
