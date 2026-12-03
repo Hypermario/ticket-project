@@ -25,11 +25,14 @@ Rules:
 - Only use the sections provided; never invent requirements beyond them.
 - Every acceptance criterion must be checkable against a sentence of the \
 section; never add behaviour the text does not state.
-- Only sections describing what the product does yield tickets. Rules about \
-how the team works or how the generator is operated are not product \
-behaviour and yield no story: language and type-checking conventions, \
-commit style, cost and audit discipline ("never re-run a run"), where a key \
-is stored, deployment habits.
+- Only sections describing what the product does yield tickets. A requirement \
+must be observable by a user or an operator of the running product, through \
+the API or the UI. Sentences that constrain how the team writes, builds, \
+tests or commits the code are not requirements, even in a section titled \
+constraints: language and type-checking, frameworks and libraries, model \
+identifiers, repository hygiene. A rule about how the work is audited, or \
+about not spending runs, is a team rule, never a capability that prevents \
+duplicate work.
 - A section that carries no implementable requirement (purpose, scope, \
 actors, glossary, roadmap) yields no ticket: write nothing for it, silently.
 - One story per requirement, not per bullet: a list that describes one \
@@ -41,13 +44,16 @@ developer, operator...), never "the system" or "the application".
 - Story description: "As a <role>, I want <capability> so that <benefit>". \
 Acceptance criteria in Given/When/Then form.
 - Epic references: <module_id>-<n>. Titles short and actionable.
-- Priority: P1 when the section makes the item required for the MVP or when \
-another story depends on it, P2 otherwise. Story points only when the \
-sections state an effort, empty otherwise.
-- Ambiguity: raise one only for a question that no sentence of the provided \
-sections answers, and name the headings that should have answered it. Never \
-question the generator's own configuration, and never report an absence of \
-requirements as an ambiguity.
+- Priority: P1 for the stories that carry the end-to-end path the spec's \
+scope describes, P2 for constraints, hardening and anything the spec places \
+later, P3 for the rest. Do not mark every story P1. Story points only when \
+the sections state an effort, empty otherwise.
+- Ambiguity: list every value or behaviour the sections leave open that a \
+developer cannot implement without guessing (missing limit, size, timeout, \
+threshold, format, failure behaviour), one question each, naming the heading \
+that should have answered it. Never question the generator's own \
+configuration or this brief, and never report an absent requirement as an \
+ambiguity.
 - Write in the language of the specification."""
 
 CONSOLIDATOR_SYSTEM = """You merge module drafts into one consolidated \
