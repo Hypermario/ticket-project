@@ -18,8 +18,9 @@ from collections.abc import Sequence
 
 from fastapi import UploadFile
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.agent import prompts
 from app.agent.invariants import (
@@ -81,12 +82,18 @@ async def run_planner(
     prompt = prompts.toc_prompt(sections)
     error = "unknown"
     for _attempt in range(MAX_ATTEMPTS):
-        result = await planner.run(
-            prompt,
-            message_history=history,
-            usage_limits=UsageLimits(request_limit=20),
-        )
-        store.record_usage("plan", result.usage)
+        usage = RunUsage()
+        try:
+            result = await planner.run(
+                prompt,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=20),
+                usage=usage,
+            )
+        except UnexpectedModelBehavior as exc:
+            raise PipelineError(f"planner: model output rejected: {exc}") from exc
+        finally:
+            store.record_usage("plan", usage)
         try:
             check_partition(result.output, sections)
             return result.output
@@ -112,12 +119,20 @@ async def run_writer(
     prompt = prompts.writer_prompt(module, module_sections)
     error = "unknown"
     for _attempt in range(MAX_ATTEMPTS):
-        result = await writer.run(
-            prompt,
-            message_history=history,
-            usage_limits=UsageLimits(request_limit=30),
-        )
-        store.record_usage(f"module:{module.module_id}", result.usage)
+        usage = RunUsage()
+        try:
+            result = await writer.run(
+                prompt,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=30),
+                usage=usage,
+            )
+        except UnexpectedModelBehavior as exc:
+            raise PipelineError(
+                f"module_writer {module.module_id}: model output rejected: {exc}"
+            ) from exc
+        finally:
+            store.record_usage(f"module:{module.module_id}", usage)
         try:
             check_traceability(result.output, module.sections)
             return result.output
@@ -144,12 +159,20 @@ async def run_consolidator(
     prompt = prompts.consolidator_prompt(drafts_json)
     error = "unknown"
     for _attempt in range(MAX_ATTEMPTS):
-        result = await consolidator.run(
-            prompt,
-            message_history=history,
-            usage_limits=UsageLimits(request_limit=20),
-        )
-        store.record_usage("consolidate", result.usage)
+        usage = RunUsage()
+        try:
+            result = await consolidator.run(
+                prompt,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=20),
+                usage=usage,
+            )
+        except UnexpectedModelBehavior as exc:
+            raise PipelineError(
+                f"consolidator: model output rejected: {exc}"
+            ) from exc
+        finally:
+            store.record_usage("consolidate", usage)
         try:
             check_traceability(result.output, all_ids)
             return result.output
