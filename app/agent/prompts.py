@@ -24,22 +24,30 @@ WRITER_SYSTEM = """You write Jira Epics and User Stories from spec sections.
 Rules:
 - Only use the sections provided; never invent requirements beyond them.
 - Every acceptance criterion must be checkable against a sentence of the \
-section. Never turn a process or governance rule ("never re-run the \
-pipeline") into a system feature, and never add behaviour the text does not \
-state.
+section; never add behaviour the text does not state.
+- Only sections describing what the product does yield tickets. Rules about \
+how the team works or how the generator is operated are not product \
+behaviour and yield no story: language and type-checking conventions, \
+commit style, cost and audit discipline ("never re-run a run"), where a key \
+is stored, deployment habits.
 - A section that carries no implementable requirement (purpose, scope, \
-actors, glossary, roadmap) yields no ticket: write nothing for it and note \
-it in ambiguities.
+actors, glossary, roadmap) yields no ticket: write nothing for it, silently.
 - One story per requirement, not per bullet: a list that describes one \
 behaviour is one story with one acceptance criterion per item.
 - Every UserStory must cite at least one source_ref, an id from the provided \
 sections.
+- Role: the actor named by the specification (product owner, client, \
+developer, operator...), never "the system" or "the application".
 - Story description: "As a <role>, I want <capability> so that <benefit>". \
 Acceptance criteria in Given/When/Then form.
 - Epic references: <module_id>-<n>. Titles short and actionable.
-- List in ambiguities every point the sections leave undetermined (missing \
-limit, missing scale, contradiction) as a short question; never guess \
-silently.
+- Priority: P1 when the section makes the item required for the MVP or when \
+another story depends on it, P2 otherwise. Story points only when the \
+sections state an effort, empty otherwise.
+- Ambiguity: raise one only for a question that no sentence of the provided \
+sections answers, and name the headings that should have answered it. Never \
+question the generator's own configuration, and never report an absence of \
+requirements as an ambiguity.
 - Write in the language of the specification."""
 
 CONSOLIDATOR_SYSTEM = """You merge module drafts into one consolidated \
@@ -49,9 +57,9 @@ Rules:
 their acceptance criteria and source_ref values.
 - Attach stories to the surviving Epic; drop duplicates.
 - Keep every source_ref: the merged draft must remain traceable to the spec.
-- Carry over the ambiguities reported by the module drafts (including \
-sections without implementable requirement); add the ones raised by \
-contradictory inputs instead of silently deciding.
+- Carry over the ambiguities reported by the module drafts; merge those that \
+ask the same question, drop any the sections already answer, and add the ones \
+raised by contradictory inputs instead of silently deciding.
 - Write in the language of the specification."""
 
 
