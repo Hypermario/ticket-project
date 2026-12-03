@@ -499,3 +499,21 @@ to_tsvector('french', coalesce(context_prefix, '') || ' ' || content) all
 created and used; cosine `<=>` search and plainto_tsquery('french', ...)
 exact-identifier full-text both return hits. Acceptance test 7's mechanism is
 available as specified.
+
+### 16.5 Section parsing (section 4), 2026-12-02
+
+Observed on `examples/ticket-generator-spec.docx` (python-docx template:
+Title + Heading 1 + Heading 2): docling-serve v1.41.0 emits Title -> `#`,
+Heading 1 -> `##`, Heading 2 -> `###`. The "title -> ##" shift noted on
+the French test spec came from a document whose title was a Heading 1
+paragraph; the mapping is document-dependent, check the TOC. Content before
+the first section-level heading (the title preamble) belongs to no section.
+
+Rule change (supersedes "a level-L section extends to the next heading of
+level <= L"): a section also ends at the next heading that is itself a
+section (deeper level within the configured range), and a heading with no
+body text before its first section-level child is not a section. With
+levels 2-3 the old rule duplicated every subsection's text inside its
+chapter section (21.6k chars of sections for an 11.4k spec, sent twice to
+the writers) and turned heading-only chapters into sections the partition
+had to cover. Level-4+ sub-headings outside the range stay attached.

@@ -69,13 +69,62 @@ def test_deeper_subheadings_attached() -> None:
     connexion = next(s for s in sections if s.heading == "1.1 Connexion")
     # 1.1.1 (level 4) ends up inside 1.1's content, not as a section
     assert "1.1.1 Detail interne" in connexion.markdown
-    # a level-2 section extends to the next heading of level <= 2:
-    # its level-3 subsections are attached to it (skeleton semantics)
+    # a level-2 section stops at its first section-level subsection: 1.1 and
+    # 1.2 are their own sections, their text is not sent twice to the agents
     chapitre = next(s for s in sections if s.heading == "Chapitre 1 - Authentification")
-    assert "1.1 Connexion" in chapitre.markdown
-    assert "1.2 Sessions" in chapitre.markdown
-    # and stops at the next chapter
+    assert "Texte du chapitre 1." in chapitre.markdown
+    assert "1.1 Connexion" not in chapitre.markdown
+    assert "1.2 Sessions" not in chapitre.markdown
     assert "Chapitre 2" not in chapitre.markdown
+
+
+CHAPTER_ONLY_MD = """# Titre
+
+## Chapitre 1
+
+### 1.1 Detail
+
+Texte du detail.
+
+## Chapitre 2
+
+Texte du chapitre 2.
+"""
+
+
+def test_heading_without_body_is_not_a_section() -> None:
+    # a chapter that starts directly with its subsections is structure only:
+    # no section of its own, but it stays in the heading paths
+    sections = parse_sections(CHAPTER_ONLY_MD, FP)
+    assert [s.heading for s in sections] == ["1.1 Detail", "Chapitre 2"]
+    assert sections[0].path == ["Chapitre 1", "1.1 Detail"]
+    assert [s.ordinal for s in sections] == [0, 1]
+
+
+TITLE_PREAMBLE_MD = """## Titre
+
+Preambule du document.
+
+### Chapitre 1
+
+Texte du chapitre 1.
+
+#### 1.1 Sous-partie
+
+Texte de la sous-partie.
+"""
+
+
+def test_title_level_section_keeps_only_its_preamble() -> None:
+    # docling heading shift case (title -> level 2): the title section used
+    # to swallow the whole document; it now stops at the first chapter
+    sections = parse_sections(TITLE_PREAMBLE_MD, FP)
+    assert [s.heading for s in sections] == ["Titre", "Chapitre 1"]
+    titre, chapitre = sections
+    assert "Preambule du document." in titre.markdown
+    assert "Chapitre 1" not in titre.markdown
+    # level 4 is outside the section range: attached to its chapter
+    assert "1.1 Sous-partie" in chapitre.markdown
 
 
 def test_section_ids_stable_and_path_dependent() -> None:
