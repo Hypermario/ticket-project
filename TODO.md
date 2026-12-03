@@ -14,6 +14,12 @@ order. Deviations taken for the MVP are recorded here too.
 - [x] Sections ingestion: docling-serve v1.41.0 /v1/convert/file (JSON
       md_content), markdown -> stable section ids (sha256 of fingerprint +
       heading path).
+- [x] Section parsing degrades instead of failing, by default (technical
+      reference 16.6): configured heading levels, then any heading level 1-6,
+      then synthetic "Part N" blocks of INGEST_BLOCK_MAX_CHARS characters.
+      A spec converted without Word heading styles is planned instead of
+      rejected with "no sections found"; the blocks tile the document, so
+      partition and traceability are unchanged.
 - [x] Pipeline: planner (ModulePlanList, partition-checked, 3 attempts) ->
       writer fan-out (Semaphore, traceability-checked, failed modules do not
       block) -> consolidator (TicketDraft, final traceability check).

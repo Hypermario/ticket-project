@@ -229,9 +229,7 @@ async def generate(spec: UploadFile) -> GenerateResponse:
         store.save_sections(sections)
         if not sections:
             raise PipelineError(
-                "no sections found: the specification has no headings between "
-                f"levels {settings.ingest_section_min_level} and "
-                f"{settings.ingest_section_max_level}"
+                "no sections found: the converted specification is empty"
             )
 
         stage = "plan"

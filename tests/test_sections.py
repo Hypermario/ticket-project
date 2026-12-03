@@ -7,6 +7,7 @@ construction.
 
 from __future__ import annotations
 
+from app.config import settings
 from app.ingest.sections import parse_sections, section_id_for
 
 FP = "f" * 64
@@ -141,3 +142,73 @@ def test_section_ids_stable_and_path_dependent() -> None:
 def test_char_count_matches_markdown() -> None:
     for s in parse_sections(SPEC_MD, FP):
         assert s.char_count == len(s.markdown)
+
+
+OLD_SPEC_MD = """SPECIFICATION FONCTIONNELLE v1.2
+
+Le systeme doit permettre a l utilisateur de deposer un fichier.
+
+1. L utilisateur se connecte.
+2. Il choisit un fichier puis valide.
+
+Le traitement prend au plus une minute. Les erreurs sont affichees.
+"""
+
+
+def test_spec_without_headings_gets_synthetic_blocks() -> None:
+    # a Word document converted without Word heading styles: no heading at
+    # all, so the pipeline used to reject it ("no sections found")
+    sections = parse_sections(OLD_SPEC_MD, FP)
+    assert [s.heading for s in sections] == ["Part 1"]
+    assert sections[0].path == ["Part 1"]
+    assert sections[0].level == 2
+    assert "SPECIFICATION FONCTIONNELLE v1.2" in sections[0].markdown
+    assert sections[0].char_count == len(sections[0].markdown)
+
+
+def test_block_sections_cover_every_line_once() -> None:
+    # the union of the synthetic blocks is the document: nothing lost, no
+    # line counted twice, ids stable across parses
+    sections = parse_sections(OLD_SPEC_MD, FP)
+    body = [
+        line.strip()
+        for s in sections
+        for line in s.markdown.splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    assert body == [line.strip() for line in OLD_SPEC_MD.splitlines() if line.strip()]
+    again = parse_sections(OLD_SPEC_MD, FP)
+    assert [s.section_id for s in sections] == [s.section_id for s in again]
+    assert len({s.section_id for s in sections}) == len(sections)
+    assert [s.ordinal for s in sections] == list(range(len(sections)))
+
+
+def test_long_spec_without_headings_is_cut_into_bounded_blocks() -> None:
+    sentences = [
+        f"Exigence numero {i} du cahier des charges fonctionnel." for i in range(1, 401)
+    ]
+    sections = parse_sections(" ".join(sentences), FP)
+    assert len(sections) > 1
+    assert [s.heading for s in sections] == [
+        f"Part {i}" for i in range(1, len(sections) + 1)
+    ]
+    for s in sections:
+        assert s.char_count <= settings.ingest_block_max_chars + 64
+    joined = " ".join(" ".join(s.markdown.split()) for s in sections)
+    for sentence in sentences:
+        assert joined.count(sentence) == 1
+
+
+def test_out_of_range_headings_use_the_full_level_range() -> None:
+    # an outline that is entirely Heading 4: docling does not preserve Word
+    # levels one-to-one, so the configured 2-3 range finds nothing
+    md = "#### Premier point\n\nTexte un.\n\n#### Second point\n\nTexte deux.\n"
+    sections = parse_sections(md, FP)
+    assert [s.heading for s in sections] == ["Premier point", "Second point"]
+    assert [s.level for s in sections] == [4, 4]
+    assert "Texte deux." in sections[1].markdown
+
+
+def test_empty_document_yields_no_sections() -> None:
+    # still an error upstream: there is nothing to plan
+    assert parse_sections("   \n\n \n", FP) == []

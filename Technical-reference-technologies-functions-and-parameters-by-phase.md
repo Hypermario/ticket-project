@@ -522,3 +522,26 @@ Run artifacts since the same date: `usage.json` (attempts, requests, input
 and output tokens per stage: plan, module:<id>, consolidate, saved after
 every model call) and `duration_s` written back into `request.json` when the
 run ends, including on failure.
+### 16.6 Section parsing fallback, 2026-12-03
+
+Real specifications frequently have no usable outline: converted without
+Word heading styles they produce no heading at all, and docling does not
+preserve the Word levels one-to-one. `parse_sections` therefore degrades
+instead of failing, by default and without a flag:
+
+1. headings between `INGEST_SECTION_MIN_LEVEL` and
+   `INGEST_SECTION_MAX_LEVEL`;
+2. failing that, headings at any level between 1 and 6 (an outline that is
+   entirely Heading 1, or entirely Heading 4, still has a structure);
+3. failing that, synthetic blocks named `Part N`, obtained by packing
+   paragraphs (and cutting over-long paragraphs at a sentence end) up to
+   `INGEST_BLOCK_MAX_CHARS` (default 3000 characters).
+
+Section ids keep the same scheme in all three cases
+(sha256 of fingerprint + "/" + heading path, 12 chars), so re-parsing
+reproduces the ids of synthetic blocks too, and the partition and
+traceability invariants hold unchanged: the blocks tile the document, so
+their union is still the whole table of contents. The pipeline now raises
+`no sections found` only for an empty conversion, not for a spec without
+headings. `INGEST_SECTION_MIN_LEVEL` / `_MAX_LEVEL` no longer decide whether
+a document can be ingested at all, only how fine the first pass is.

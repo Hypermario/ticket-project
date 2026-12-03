@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     ingest_chunking_merge_peers: bool = True
     ingest_section_min_level: int = 2  # level 1 is the document title
     ingest_section_max_level: int = 3
+    ingest_block_max_chars: int = 3000  # synthetic blocks, see app/ingest/sections.py
     ingest_fts_config: str = "french"
     ingest_embedding_batch_size: int = 64
     ingest_contextual_prefix: bool = True
