@@ -22,8 +22,29 @@ order. Deviations taken for the MVP are recorded here too.
       drafts/{module}.json, result.json, error.json with the failing stage.
       The response carries run_dir. Audit from disk, never by re-running.
 - [x] Local testing on the personal Mistral account through the LiteLLM
-      aliases; e2e run verified 2026-12-02 (mistral-large-2512,
-      7 sections / 7 modules / 35 epics / 110 stories, invariants green).
+      aliases (sonnet -> mistral-large-2512); invariants green on every
+      archived run. Record corrected 2026-12-03: this entry used to claim an
+      e2e run of 7 sections / 7 modules / 35 epics / 110 stories, which
+      nothing in ./runs supports. What is archived: 2026-12-02, 33 sections
+      -> 24 epics / 86 stories and 25 epics / 94 stories (before the
+      section-dedup fix), then 24 sections -> 22 epics / 63 stories (after
+      it); 2026-12-03, 22 epics / 54 stories twice, plus two runs that died
+      at the fan-out before it was made fault-tolerant.
+
+## Next: ticket quality
+
+- [ ] Keep development conventions out of the tickets. Three prompt
+      revisions did not stop section 9.2 (Python 3.12, strict typing,
+      Pydantic AI only, gateway aliases) from becoming P1 stories, nor the
+      audit rule of 9.3 from inventing a "prevent duplicate runs" feature
+      (runs/20261203T093920032Z_8bc1ee855ebe and
+      runs/20261203T094307956Z_8bc1ee855ebe). Fix it in the schema,
+      not in the prose: add `constraints: list[str]` to ModuleDraft and
+      TicketDraft, have the writer park non-product rules there instead of
+      in `stories`, and display them beside the ambiguities in the web UI.
+      The sections stay in the plan, so the partition invariant (union =
+      table of contents) is untouched and those sentences still reach the
+      product owner.
 
 ## Next: persistence
 
