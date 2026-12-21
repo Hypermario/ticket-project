@@ -30,7 +30,7 @@ from app.agent.invariants import (
     check_partition,
     check_traceability,
 )
-from app.agent.models import make_model
+from app.agent.models import make_model, make_model_settings
 from app.agent.schemas import (
     GenerateResponse,
     Module,
@@ -85,6 +85,7 @@ def make_planner() -> Agent[PlannerDeps, ModulePlanList]:
         output_type=ModulePlanList,
         deps_type=PlannerDeps,
         system_prompt=prompts.PLANNER_SYSTEM,
+        model_settings=make_model_settings(),
         retries=MAX_OUTPUT_RETRIES,
     )
 
@@ -107,6 +108,7 @@ def make_writer() -> Agent[TraceabilityDeps, ModuleDraft]:
         output_type=ModuleDraft,
         deps_type=TraceabilityDeps,
         system_prompt=prompts.WRITER_SYSTEM,
+        model_settings=make_model_settings(),
         retries=MAX_OUTPUT_RETRIES,
     )
 
@@ -129,6 +131,7 @@ def make_consolidator() -> Agent[TraceabilityDeps, TicketDraft]:
         output_type=TicketDraft,
         deps_type=TraceabilityDeps,
         system_prompt=prompts.CONSOLIDATOR_SYSTEM,
+        model_settings=make_model_settings(),
         retries=MAX_OUTPUT_RETRIES,
     )
 

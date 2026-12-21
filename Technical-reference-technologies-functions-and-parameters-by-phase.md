@@ -40,11 +40,15 @@ model_list:
     litellm_params:
       model: bedrock/amazon.titan-embed-text-v2:0
       aws_region_name: os.environ/AWS_REGION
+
+litellm_settings:
+  sse_keepalive_ping_interval_seconds: 15
 ```
 
 Rules:
 
 - Application code only sees LiteLLM aliases. The current default is `mistral-5-nano`; `sonnet`, `haiku`, and `titan-embed` remain available. Provider routing lives in the gateway configuration.
+- Streaming requests ask for a 15-second SSE keepalive. A remote deployment must set `allow_client_keepalive_override: true` for the client header; otherwise its operator must configure `sse_keepalive_ping_interval_seconds` or raise the ALB idle timeout.
 - Claude Sonnet 4.5 is in Legacy status on Bedrock, shutdown announced April 8, 2027. The migration will consist of changing the sonnet alias target in this file, nothing else. Put the deadline on the P1 calendar.
 - Claude Haiku 4.5 is active. Context window of both models: 200,000 tokens.
 - Verify the availability of both IDs in the chosen Bedrock region before the first run.
@@ -82,6 +86,7 @@ Verification point: confirm the gateway forwards the dimensions parameter to the
 |---|---|---|
 | LITELLM_BASE_URL | http://litellm:4000/v1 | OpenAI-compatible endpoint |
 | LITELLM_API_KEY | secret | Gateway |
+| LITELLM_KEEPALIVE_SECONDS | 15 | Requested SSE heartbeat interval; remote client override must be enabled |
 | MODEL_NAME | mistral-5-nano | Generation alias |
 | EMBEDDING_MODEL | titan-embed | Embeddings alias |
 | EMBEDDING_DIM | 1024 | Must match dimensions |

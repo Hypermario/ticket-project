@@ -57,6 +57,9 @@ def _streaming_model(
         messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[DeltaToolCalls]:
         calls.append(list(messages))
+        assert info.model_settings is not None
+        headers = info.model_settings.get("extra_headers", {})
+        assert headers.get("x-litellm-keepalive-seconds") == "15"
         output = outputs[min(len(calls) - 1, len(outputs) - 1)]
         assert info.output_tools
         yield {

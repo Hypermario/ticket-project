@@ -47,3 +47,9 @@ your reverse proxy or SSH tunnel, not on the network.
 The gateway profile needs `MISTRAL_API_KEY` in `.env` (gitignored) and
 working credentials on the host; the production deployment points
 `LITELLM_BASE_URL` at the existing gateway instead.
+
+Streaming model calls request an SSE keepalive every 15 seconds. A remote
+LiteLLM gateway must support keepalive and set
+`allow_client_keepalive_override: true` on each deployment for the client
+header to take effect; otherwise its operator must configure
+`sse_keepalive_ping_interval_seconds` or raise the ALB idle timeout.
