@@ -80,16 +80,14 @@ class RunStore:
         )
         self._write_request()
 
-    def record_usage(
-        self, stage: str, usage: RunUsage, *, attempts: int = 1
-    ) -> None:
+    def record_usage(self, stage: str, usage: RunUsage) -> None:
         """Save one agent run's accumulated usage, including native retries.
 
-        Attempts are explicit because a transport failure can happen before
-        RunUsage records a request.
+        Count at least one attempt because a transport failure can happen
+        before RunUsage records a request.
         """
         total = self._usage.setdefault(stage, StageUsage())
-        total.attempts += attempts
+        total.attempts += max(1, usage.requests)
         total.requests += usage.requests
         total.input_tokens += usage.input_tokens
         total.output_tokens += usage.output_tokens

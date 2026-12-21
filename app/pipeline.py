@@ -164,7 +164,7 @@ async def run_planner(
     except UnexpectedModelBehavior as exc:
         raise _output_rejection("planner", exc) from exc
     finally:
-        store.record_usage("plan", usage, attempts=max(1, usage.requests))
+        store.record_usage("plan", usage)
 
 
 async def run_writer(
@@ -189,9 +189,7 @@ async def run_writer(
     except UnexpectedModelBehavior as exc:
         raise _output_rejection(f"module_writer {module.module_id}", exc) from exc
     finally:
-        store.record_usage(
-            f"module:{module.module_id}", usage, attempts=max(1, usage.requests)
-        )
+        store.record_usage(f"module:{module.module_id}", usage)
 
 
 async def run_consolidator(
@@ -216,7 +214,7 @@ async def run_consolidator(
     except UnexpectedModelBehavior as exc:
         raise _output_rejection("consolidator", exc) from exc
     finally:
-        store.record_usage("consolidate", usage, attempts=max(1, usage.requests))
+        store.record_usage("consolidate", usage)
 
 
 def _fingerprint(spec: UploadFile) -> str:
