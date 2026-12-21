@@ -1,13 +1,13 @@
 # LiteLLM gateway configuration.
 #
-# Application code only ever sees the role aliases (sonnet, haiku,
-# titan-embed): switching provider or model is a change in this file,
-# nothing else.
+# Application code only ever sees LiteLLM aliases: switching provider or
+# model is a change in this file, nothing else.
 #
-# CURRENT TARGETS (testing, personal Mistral account, verified 2026-12-02):
-#   sonnet      -> mistral-large-2512   (closest to Claude Sonnet 4.5)
-#   haiku       -> mistral-small-2603   (closest to Claude Haiku 4.5)
-#   titan-embed -> mistral-embed        (1024 dims, == EMBEDDING_DIM)
+# CURRENT TARGETS (testing, personal Mistral account):
+#   mistral-5-nano -> mistral-5-nano     (default; availability not verified)
+#   sonnet         -> mistral-large-2512 (verified 2026-12-02)
+#   haiku          -> mistral-small-2603 (verified 2026-12-02)
+#   titan-embed    -> mistral-embed      (1024 dims, == EMBEDDING_DIM)
 #
 # FINAL MVP TARGETS (Bedrock, blocked for now: no AWS access in the test
 # environment). Swap the mistral entries for the block below when access
@@ -31,6 +31,10 @@
 # ---
 
 model_list:
+  - model_name: mistral-5-nano
+    litellm_params:
+      model: mistral/mistral-5-nano
+      api_key: os.environ/MISTRAL_API_KEY
   - model_name: sonnet
     litellm_params:
       model: mistral/mistral-large-2512

@@ -1,8 +1,8 @@
 """Application settings, technical reference section 3.
 
 Every value is overridable through environment variables; the defaults are
-the ones fixed by the technical reference. Model identifiers never appear
-here: only the LiteLLM aliases (sonnet, haiku, titan-embed).
+the ones fixed by the technical reference. Only LiteLLM aliases are used
+here; provider routing lives in litellm/config.yaml.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # LiteLLM gateway (OpenAI-compatible endpoint)
     litellm_base_url: str = "http://litellm:4000/v1"
     litellm_api_key: str = ""
-    model_name: str = "sonnet"  # generation alias, never a model ID
+    model_name: str = "mistral-5-nano"  # LiteLLM generation alias
     embedding_model: str = "titan-embed"  # embeddings alias
     embedding_dim: int = 1024  # must equal the dimensions passed at call time
 

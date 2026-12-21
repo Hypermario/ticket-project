@@ -39,7 +39,7 @@ services:
     environment:
       LITELLM_BASE_URL: http://litellm:4000/v1
       LITELLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
-      MODEL_NAME: sonnet
+      MODEL_NAME: mistral-5-nano
       DOCLING_SERVE_URL: http://docling-serve:5001
       RUNS_DIR: /data/runs
     depends_on:

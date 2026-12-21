@@ -19,9 +19,9 @@ durable runs, export, frontend).
 ## Stack
 
 Python 3.12, FastAPI, Pydantic AI + pydantic-ai-harness (pinned in
-`uv.lock`), docling-serve v1.41.0 via HTTP, models behind LiteLLM aliases
-(`sonnet`, `haiku`, `titan-embed`) — model IDs live in `litellm/config.yaml`,
-never in code.
+`uv.lock`), docling-serve v1.41.0 via HTTP, models behind LiteLLM aliases.
+The default generation alias is `mistral-5-nano`; provider routing lives in
+`litellm/config.yaml`.
 
 ## Development
 

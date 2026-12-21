@@ -24,7 +24,11 @@ API dependencies: fastapi, uvicorn, pydantic-ai, pydantic-ai-harness, pgtask, as
 
 ```yaml
 model_list:
-  - model_name: sonnet                     # alias used by application code
+  - model_name: mistral-5-nano             # current default alias
+    litellm_params:
+      model: mistral/mistral-5-nano
+      api_key: os.environ/MISTRAL_API_KEY
+  - model_name: sonnet                     # Bedrock alternative
     litellm_params:
       model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0
       aws_region_name: os.environ/AWS_REGION
@@ -40,7 +44,7 @@ model_list:
 
 Rules:
 
-- Application code only sees the aliases (sonnet, haiku, titan-embed). No hard-coded model ID in the application.
+- Application code only sees LiteLLM aliases. The current default is `mistral-5-nano`; `sonnet`, `haiku`, and `titan-embed` remain available. Provider routing lives in the gateway configuration.
 - Claude Sonnet 4.5 is in Legacy status on Bedrock, shutdown announced April 8, 2027. The migration will consist of changing the sonnet alias target in this file, nothing else. Put the deadline on the P1 calendar.
 - Claude Haiku 4.5 is active. Context window of both models: 200,000 tokens.
 - Verify the availability of both IDs in the chosen Bedrock region before the first run.
@@ -50,11 +54,11 @@ Rules:
 | Point in the plan | Model | Call parameters | Role |
 |---|---|---|---|
 | Phase 0, context prefixes | haiku | max_tokens=80, low temperature (0.0 to 0.2) | Contextual retrieval: short context per chunk |
-| Phase 1, planner | sonnet | structured output, usage_limits requests_limit=20 | Module decomposition |
-| Phase 2, module_writer | sonnet | structured output, requests_limit=30 per module | Epic and story writing per module |
-| Phase 3, consolidator | sonnet | structured output, ToolBudgets max_calls=40 | Merge, deduplication, ambiguities |
+| Phase 1, planner | mistral-5-nano | structured output, usage_limits requests_limit=20 | Module decomposition |
+| Phase 2, module_writer | mistral-5-nano | structured output, requests_limit=30 per module | Epic and story writing per module |
+| Phase 3, consolidator | mistral-5-nano | structured output, ToolBudgets max_calls=40 | Merge, deduplication, ambiguities |
 | Phase 3, SubAgent reviews | haiku | budget per delegation | Spot checks with isolated context |
-| Phase 4, clarification resume | sonnet | same as consolidator | Revision after human answers |
+| Phase 4, clarification resume | mistral-5-nano | same as consolidator | Revision after human answers |
 | /ask endpoint (chat) | haiku | mandatory cited answer | Q&A on spec and corpus |
 | Embeddings (all ingestion phases) | titan-embed | dimensions=1024, normalize=true | Vector index |
 | Rerank (P1, or P0 if exposed) | via LiteLLM /rerank | top_n=8 over 20 candidates | Reordering of hybrid candidates |
@@ -78,7 +82,7 @@ Verification point: confirm the gateway forwards the dimensions parameter to the
 |---|---|---|
 | LITELLM_BASE_URL | http://litellm:4000/v1 | OpenAI-compatible endpoint |
 | LITELLM_API_KEY | secret | Gateway |
-| MODEL_NAME | sonnet | Generation alias |
+| MODEL_NAME | mistral-5-nano | Generation alias |
 | EMBEDDING_MODEL | titan-embed | Embeddings alias |
 | EMBEDDING_DIM | 1024 | Must match dimensions |
 | DOCLING_SERVE_URL | http://docling-serve:5001 | Conversion |
@@ -355,7 +359,7 @@ Order:
 
 1. Schemas and partition invariants with fixtures (no LLM). Tests 1 and 6 as pure checks.
 2. Full phase 0: ingestion, embeddings, prefixes, indexes. Tests 7 and 8 on the real index.
-3. Phase 1 planner with TestModel, then sonnet on the test spec. Test 1.
+3. Phase 1 planner with TestModel, then mistral-5-nano on the test spec. Test 1.
 4. Phase 2 fan-out on one module, then N with Semaphore. Tests 2 and 5.
 5. Phase 3 consolidation without AskUser.
 6. Phase 4 clarification, HandleDeferredToolCalls wiring and conversation_id. Test 4.
