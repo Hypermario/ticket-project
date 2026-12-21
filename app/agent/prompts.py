@@ -83,14 +83,6 @@ def toc_prompt(sections: list[Section]) -> str:
     return "\n".join(lines)
 
 
-def partition_retry_prompt(sections: list[Section], error: str) -> str:
-    return (
-        f"Your plan violates the partition invariant: {error}\n"
-        "Provide a corrected plan. The table of contents, for reference:\n"
-        + "\n".join(f"- {s.section_id} | {s.heading}" for s in sections)
-    )
-
-
 def writer_prompt(module: Module, sections: list[Section]) -> str:
     lines = [
         f"Write the Epics and User Stories for module {module.module_id!r} "
@@ -106,23 +98,8 @@ def writer_prompt(module: Module, sections: list[Section]) -> str:
     return "\n".join(lines)
 
 
-def traceability_retry_prompt(valid_ids: list[str], error: str) -> str:
-    return (
-        f"Your draft violates the traceability invariant: {error}\n"
-        "Provide a corrected draft; source_ref values must come from: "
-        + ", ".join(valid_ids)
-    )
-
-
 def consolidator_prompt(drafts_json: list[str]) -> str:
     return (
         "Merge the following module drafts into one consolidated ticket set.\n"
         "Module drafts as JSON:\n\n" + "\n\n".join(drafts_json)
-    )
-
-
-def consolidate_retry_prompt(error: str) -> str:
-    return (
-        f"The merged draft violates the traceability invariant: {error}\n"
-        "Provide a corrected consolidated draft."
     )

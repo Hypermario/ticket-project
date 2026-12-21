@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Sequence
+from collections.abc import AsyncIterable
+from dataclasses import dataclass
+from typing import TypeVar
 
 from fastapi import UploadFile
-from pydantic_ai import Agent
+from pydantic_ai import Agent, AgentStreamEvent, ModelRetry, RunContext
 from pydantic_ai.exceptions import UnexpectedModelBehavior
-from pydantic_ai.messages import ModelMessage
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.agent import prompts
@@ -43,146 +44,179 @@ from app.ingest.convert import DoclingServeClient
 from app.ingest.sections import parse_sections
 from app.runs import RunStore
 
-MAX_ATTEMPTS = 3
+DepsT = TypeVar("DepsT")
+MAX_OUTPUT_RETRIES = 2  # One initial attempt plus two retries.
 
 
 class PipelineError(RuntimeError):
     """Clean pipeline failure, safe to return as an HTTP detail."""
 
 
-def make_planner() -> Agent[None, ModulePlanList]:
-    return Agent(
+@dataclass(frozen=True)
+class PlannerDeps:
+    sections: tuple[Section, ...]
+
+
+@dataclass(frozen=True)
+class TraceabilityDeps:
+    section_ids: tuple[str, ...]
+
+
+async def _drain_events(
+    _ctx: RunContext[DepsT], events: AsyncIterable[AgentStreamEvent]
+) -> None:
+    """Use streamed model requests while retaining agent.run()'s retry graph.
+
+    The pinned run_stream() cannot retry output validators. Draining the events
+    is intentional: POST /generate remains synchronous for its caller.
+    """
+    async for _ in events:
+        pass
+
+
+def _output_rejection(stage: str, exc: UnexpectedModelBehavior) -> PipelineError:
+    reason = exc.__cause__ or exc
+    return PipelineError(f"{stage}: model output rejected: {reason}")
+
+
+def make_planner() -> Agent[PlannerDeps, ModulePlanList]:
+    planner = Agent(
         make_model(settings.model_name),
         output_type=ModulePlanList,
+        deps_type=PlannerDeps,
         system_prompt=prompts.PLANNER_SYSTEM,
+        retries=MAX_OUTPUT_RETRIES,
     )
 
+    @planner.output_validator
+    def validate_partition(
+        ctx: RunContext[PlannerDeps], plan: ModulePlanList
+    ) -> ModulePlanList:
+        try:
+            check_partition(plan, ctx.deps.sections)
+        except PartitionError as exc:
+            raise ModelRetry(str(exc)) from exc
+        return plan
 
-def make_writer() -> Agent[None, ModuleDraft]:
-    return Agent(
+    return planner
+
+
+def make_writer() -> Agent[TraceabilityDeps, ModuleDraft]:
+    writer = Agent(
         make_model(settings.model_name),
         output_type=ModuleDraft,
+        deps_type=TraceabilityDeps,
         system_prompt=prompts.WRITER_SYSTEM,
+        retries=MAX_OUTPUT_RETRIES,
     )
 
+    @writer.output_validator
+    def validate_traceability(
+        ctx: RunContext[TraceabilityDeps], draft: ModuleDraft
+    ) -> ModuleDraft:
+        try:
+            check_traceability(draft, ctx.deps.section_ids)
+        except TraceabilityError as exc:
+            raise ModelRetry(str(exc)) from exc
+        return draft
 
-def make_consolidator() -> Agent[None, TicketDraft]:
-    return Agent(
+    return writer
+
+
+def make_consolidator() -> Agent[TraceabilityDeps, TicketDraft]:
+    consolidator = Agent(
         make_model(settings.model_name),
         output_type=TicketDraft,
+        deps_type=TraceabilityDeps,
         system_prompt=prompts.CONSOLIDATOR_SYSTEM,
+        retries=MAX_OUTPUT_RETRIES,
     )
+
+    @consolidator.output_validator
+    def validate_traceability(
+        ctx: RunContext[TraceabilityDeps], draft: TicketDraft
+    ) -> TicketDraft:
+        try:
+            check_traceability(draft, ctx.deps.section_ids)
+        except TraceabilityError as exc:
+            raise ModelRetry(str(exc)) from exc
+        return draft
+
+    return consolidator
 
 
 async def run_planner(
-    planner: Agent[None, ModulePlanList], sections: list[Section], store: RunStore
+    planner: Agent[PlannerDeps, ModulePlanList],
+    sections: list[Section],
+    store: RunStore,
 ) -> ModulePlanList:
-    """Planner with the partition invariant enforced in code, retry capped."""
-    history: Sequence[ModelMessage] | None = None
-    prompt = prompts.toc_prompt(sections)
-    error = "unknown"
-    for _attempt in range(MAX_ATTEMPTS):
-        usage = RunUsage()
-        try:
-            result = await planner.run(
-                prompt,
-                message_history=history,
-                usage_limits=UsageLimits(request_limit=20),
-                usage=usage,
-            )
-        except UnexpectedModelBehavior as exc:
-            raise PipelineError(f"planner: model output rejected: {exc}") from exc
-        finally:
-            store.record_usage("plan", usage)
-        try:
-            check_partition(result.output, sections)
-            return result.output
-        except PartitionError as exc:
-            error = str(exc)
-            history = result.all_messages()
-            prompt = prompts.partition_retry_prompt(sections, error)
-    raise PipelineError(
-        f"planner: partition invariant violated after {MAX_ATTEMPTS} attempts: {error}"
-    )
+    """Stream the planner request; partition failures use ModelRetry."""
+    usage = RunUsage()
+    try:
+        result = await planner.run(
+            prompts.toc_prompt(sections),
+            deps=PlannerDeps(tuple(sections)),
+            usage_limits=UsageLimits(request_limit=20),
+            usage=usage,
+            event_stream_handler=_drain_events,
+        )
+        return result.output
+    except UnexpectedModelBehavior as exc:
+        raise _output_rejection("planner", exc) from exc
+    finally:
+        store.record_usage("plan", usage, attempts=max(1, usage.requests))
 
 
 async def run_writer(
-    writer: Agent[None, ModuleDraft],
+    writer: Agent[TraceabilityDeps, ModuleDraft],
     module: Module,
     sections: list[Section],
     store: RunStore,
 ) -> ModuleDraft:
-    """module_writer for one module, traceability enforced in code."""
+    """Stream one module request; traceability failures use ModelRetry."""
     by_id = {s.section_id: s for s in sections}
     module_sections = [by_id[sid] for sid in module.sections if sid in by_id]
-    history: Sequence[ModelMessage] | None = None
-    prompt = prompts.writer_prompt(module, module_sections)
-    error = "unknown"
-    for _attempt in range(MAX_ATTEMPTS):
-        usage = RunUsage()
-        try:
-            result = await writer.run(
-                prompt,
-                message_history=history,
-                usage_limits=UsageLimits(request_limit=30),
-                usage=usage,
-            )
-        except UnexpectedModelBehavior as exc:
-            raise PipelineError(
-                f"module_writer {module.module_id}: model output rejected: {exc}"
-            ) from exc
-        finally:
-            store.record_usage(f"module:{module.module_id}", usage)
-        try:
-            check_traceability(result.output, module.sections)
-            return result.output
-        except TraceabilityError as exc:
-            error = str(exc)
-            history = result.all_messages()
-            prompt = prompts.traceability_retry_prompt(module.sections, error)
-    raise PipelineError(
-        f"module_writer {module.module_id}: traceability violated after "
-        f"{MAX_ATTEMPTS} attempts: {error}"
-    )
+    usage = RunUsage()
+    try:
+        result = await writer.run(
+            prompts.writer_prompt(module, module_sections),
+            deps=TraceabilityDeps(tuple(module.sections)),
+            usage_limits=UsageLimits(request_limit=30),
+            usage=usage,
+            event_stream_handler=_drain_events,
+        )
+        return result.output
+    except UnexpectedModelBehavior as exc:
+        raise _output_rejection(f"module_writer {module.module_id}", exc) from exc
+    finally:
+        store.record_usage(
+            f"module:{module.module_id}", usage, attempts=max(1, usage.requests)
+        )
 
 
 async def run_consolidator(
-    consolidator: Agent[None, TicketDraft],
+    consolidator: Agent[TraceabilityDeps, TicketDraft],
     drafts: list[ModuleDraft],
     sections: list[Section],
     store: RunStore,
 ) -> TicketDraft:
-    """Consolidation with the final traceability check against the full TOC."""
+    """Stream consolidation and check traceability against the full TOC."""
     all_ids = [s.section_id for s in sections]
     drafts_json = [d.model_dump_json() for d in drafts]
-    history: Sequence[ModelMessage] | None = None
-    prompt = prompts.consolidator_prompt(drafts_json)
-    error = "unknown"
-    for _attempt in range(MAX_ATTEMPTS):
-        usage = RunUsage()
-        try:
-            result = await consolidator.run(
-                prompt,
-                message_history=history,
-                usage_limits=UsageLimits(request_limit=20),
-                usage=usage,
-            )
-        except UnexpectedModelBehavior as exc:
-            raise PipelineError(
-                f"consolidator: model output rejected: {exc}"
-            ) from exc
-        finally:
-            store.record_usage("consolidate", usage)
-        try:
-            check_traceability(result.output, all_ids)
-            return result.output
-        except TraceabilityError as exc:
-            error = str(exc)
-            history = result.all_messages()
-            prompt = prompts.consolidate_retry_prompt(error)
-    raise PipelineError(
-        f"consolidator: traceability violated after {MAX_ATTEMPTS} attempts: {error}"
-    )
+    usage = RunUsage()
+    try:
+        result = await consolidator.run(
+            prompts.consolidator_prompt(drafts_json),
+            deps=TraceabilityDeps(tuple(all_ids)),
+            usage_limits=UsageLimits(request_limit=20),
+            usage=usage,
+            event_stream_handler=_drain_events,
+        )
+        return result.output
+    except UnexpectedModelBehavior as exc:
+        raise _output_rejection("consolidator", exc) from exc
+    finally:
+        store.record_usage("consolidate", usage, attempts=max(1, usage.requests))
 
 
 def _fingerprint(spec: UploadFile) -> str:
