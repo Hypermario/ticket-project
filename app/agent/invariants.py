@@ -91,6 +91,19 @@ def _iter_stories(epics: Iterable[Epic]) -> Iterable[UserStory]:
         yield from epic.stories
 
 
+def _check_story_traceability(story: UserStory, known: set[str]) -> None:
+    unknown = [ref for ref in story.source_ref if ref not in known]
+    if unknown:
+        raise TraceabilityError(story=story.title, unknown_refs=unknown)
+
+
+def check_story_traceability(
+    story: UserStory, valid_section_ids: Iterable[str]
+) -> None:
+    """Check one story before adding it to an accumulated draft."""
+    _check_story_traceability(story, set(valid_section_ids))
+
+
 def check_traceability(
     draft: ModuleDraft | TicketDraft, valid_section_ids: Iterable[str]
 ) -> None:
@@ -102,6 +115,4 @@ def check_traceability(
     """
     known = set(valid_section_ids)
     for story in _iter_stories(draft.epics):
-        unknown = [ref for ref in story.source_ref if ref not in known]
-        if unknown:
-            raise TraceabilityError(story=story.title, unknown_refs=unknown)
+        _check_story_traceability(story, known)

@@ -9,7 +9,9 @@ the partition and traceability invariants run on them deterministically.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Section(BaseModel):
@@ -60,6 +62,18 @@ class UserStory(BaseModel):
     points: int | None = Field(default=None, ge=0)
 
 
+class EpicInput(BaseModel):
+    """Epic metadata accepted by the writer's start_epic tool."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    epic_ref: str = Field(min_length=1)
+    title: str
+    description: str = ""
+    acceptance: list[str] = Field(default_factory=list[str])
+    source_ref: list[str] = Field(default_factory=list[str])
+
+
 class Epic(BaseModel):
     """Epic with attached stories, traceable to spec sections."""
 
@@ -77,6 +91,14 @@ class ModuleDraft(BaseModel):
     module_id: str
     epics: list[Epic] = Field(default_factory=list[Epic])
     ambiguities: list[str] = Field(default_factory=list[str])
+
+
+class WriterCompletion(BaseModel):
+    """Small final output emitted after the writer's tool workflow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["complete"]
 
 
 class Ambiguity(BaseModel):

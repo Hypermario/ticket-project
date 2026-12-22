@@ -12,6 +12,10 @@ POST /generate   (multipart, field: spec, .docx only)
   -> JSON response: consolidated draft + sections + warnings
 ```
 
+The writer prototype accumulates each module through sequential `start_epic`,
+`add_story`, and `add_ambiguity` tool calls instead of one large JSON answer.
+`WRITER_REQUEST_LIMIT` caps model requests per module (default 100).
+
 No database, no polling, no status endpoint. See AGENTS.md for the working
 rules and TODO.md for the roadmap (persistence, RAG, clarification loop,
 durable runs, export, frontend).
@@ -27,7 +31,7 @@ The default generation alias is `mistral-5-nano`; provider routing lives in
 
 ```
 uv sync --all-groups --frozen
-uv run pytest -q      # 23 deterministic tests, no LLM, no services
+uv run pytest -q      # deterministic tests, no LLM, no services
 uv run pyright        # strict, zero errors
 
 docker compose up -d  # docling-serve + api + web (+ pgvector db, unused yet)
@@ -47,9 +51,3 @@ your reverse proxy or SSH tunnel, not on the network.
 The gateway profile needs `MISTRAL_API_KEY` in `.env` (gitignored) and
 working credentials on the host; the production deployment points
 `LITELLM_BASE_URL` at the existing gateway instead.
-
-Streaming model calls request an SSE keepalive every 15 seconds. A remote
-LiteLLM gateway must support keepalive and set
-`allow_client_keepalive_override: true` on each deployment for the client
-header to take effect; otherwise its operator must configure
-`sse_keepalive_ping_interval_seconds` or raise the ALB idle timeout.

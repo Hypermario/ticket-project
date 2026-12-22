@@ -40,15 +40,11 @@ model_list:
     litellm_params:
       model: bedrock/amazon.titan-embed-text-v2:0
       aws_region_name: os.environ/AWS_REGION
-
-litellm_settings:
-  sse_keepalive_ping_interval_seconds: 15
 ```
 
 Rules:
 
 - Application code only sees LiteLLM aliases. The current default is `mistral-5-nano`; `sonnet`, `haiku`, and `titan-embed` remain available. Provider routing lives in the gateway configuration.
-- Streaming requests ask for a 15-second SSE keepalive. A remote deployment must set `allow_client_keepalive_override: true` for the client header; otherwise its operator must configure `sse_keepalive_ping_interval_seconds` or raise the ALB idle timeout.
 - Claude Sonnet 4.5 is in Legacy status on Bedrock, shutdown announced April 8, 2027. The migration will consist of changing the sonnet alias target in this file, nothing else. Put the deadline on the P1 calendar.
 - Claude Haiku 4.5 is active. Context window of both models: 200,000 tokens.
 - Verify the availability of both IDs in the chosen Bedrock region before the first run.
@@ -59,7 +55,7 @@ Rules:
 |---|---|---|---|
 | Phase 0, context prefixes | haiku | max_tokens=80, low temperature (0.0 to 0.2) | Contextual retrieval: short context per chunk |
 | Phase 1, planner | mistral-5-nano | structured output, usage_limits requests_limit=20 | Module decomposition |
-| Phase 2, module_writer | mistral-5-nano | structured output, requests_limit=30 per module | Epic and story writing per module |
+| Phase 2, module_writer | mistral-5-nano | sequential tool calls, requests_limit=100 per module | Epic and story writing per module |
 | Phase 3, consolidator | mistral-5-nano | structured output, ToolBudgets max_calls=40 | Merge, deduplication, ambiguities |
 | Phase 3, SubAgent reviews | haiku | budget per delegation | Spot checks with isolated context |
 | Phase 4, clarification resume | mistral-5-nano | same as consolidator | Revision after human answers |
@@ -86,7 +82,6 @@ Verification point: confirm the gateway forwards the dimensions parameter to the
 |---|---|---|
 | LITELLM_BASE_URL | http://litellm:4000/v1 | OpenAI-compatible endpoint |
 | LITELLM_API_KEY | secret | Gateway |
-| LITELLM_KEEPALIVE_SECONDS | 15 | Requested SSE heartbeat interval; remote client override must be enabled |
 | MODEL_NAME | mistral-5-nano | Generation alias |
 | EMBEDDING_MODEL | titan-embed | Embeddings alias |
 | EMBEDDING_DIM | 1024 | Must match dimensions |
@@ -103,6 +98,7 @@ Verification point: confirm the gateway forwards the dimensions parameter to the
 | INGEST_CONTEXTUAL_PREFIX_MAX_CHUNKS | 2000 | Cap per document |
 | INGEST_MAX_CONCURRENT_PREFIXES | 8 | Prefix semaphore |
 | MAX_CONCURRENT_MODULES | 4 | Fan-out semaphore, controlled Bedrock pressure |
+| WRITER_REQUEST_LIMIT | 100 | Per-module cap for the writer's sequential tool calls |
 | DATABASE_URL | postgresql+asyncpg://app:...@db:5432/tickets | Async SQLAlchemy |
 | SPECS_DIR | /data/specs | Agent workspace |
 
@@ -225,6 +221,7 @@ sem = asyncio.Semaphore(settings.MAX_CONCURRENT_MODULES)   # 4 by default
 drafts = await asyncio.gather(*[one(m) for m in plan.modules], return_exceptions=True)
 ```
 
+- MVP prototype deviation (2026-12-21): the writer uses sequential `start_epic`, `add_story`, and `add_ambiguity` tools and returns the accumulated `WriterDeps.draft()`; `WRITER_REQUEST_LIMIT` defaults to 100. The single-output skeleton above is the earlier target shape.
 - One run per module, durable key per module: a crash at module 7 of 40 does not regenerate the first six.
 - Each run sees only its module's sections. Isolation test on Langfuse traces (prompt volume per run).
 - Dependency ordering: if dependances justify it, plan the order in the fan-out and pass the relevant Epics to the dependent module.

@@ -18,8 +18,6 @@ class Settings(BaseSettings):
     # LiteLLM gateway (OpenAI-compatible endpoint)
     litellm_base_url: str = "http://litellm:4000/v1"
     litellm_api_key: str = ""
-    # Request SSE heartbeats during silent streams; remote opt-in is required.
-    litellm_keepalive_seconds: int = 15
     model_name: str = "mistral-5-nano"  # LiteLLM generation alias
     embedding_model: str = "titan-embed"  # embeddings alias
     embedding_dim: int = 1024  # must equal the dimensions passed at call time
@@ -41,6 +39,7 @@ class Settings(BaseSettings):
 
     # Generation fan-out
     max_concurrent_modules: int = 4
+    writer_request_limit: int = 100  # Cap for the writer's small tool-call steps
 
     # Run persistence: every run is saved once, audited from disk afterwards
     runs_dir: Path = Path("runs")

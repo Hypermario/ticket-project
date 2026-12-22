@@ -14,13 +14,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import AsyncIterable
-from dataclasses import dataclass
-from typing import TypeVar
+from dataclasses import dataclass, field
 
 from fastapi import UploadFile
-from pydantic_ai import Agent, AgentStreamEvent, ModelRetry, RunContext
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from app.agent import prompts
@@ -28,23 +26,27 @@ from app.agent.invariants import (
     PartitionError,
     TraceabilityError,
     check_partition,
+    check_story_traceability,
     check_traceability,
 )
-from app.agent.models import make_model, make_model_settings
+from app.agent.models import make_model
 from app.agent.schemas import (
+    Epic,
+    EpicInput,
     GenerateResponse,
     Module,
     ModuleDraft,
     ModulePlanList,
     Section,
     TicketDraft,
+    UserStory,
+    WriterCompletion,
 )
 from app.config import settings
 from app.ingest.convert import DoclingServeClient
 from app.ingest.sections import parse_sections
 from app.runs import RunStore
 
-DepsT = TypeVar("DepsT")
 MAX_OUTPUT_RETRIES = 2  # One initial attempt plus two retries.
 
 
@@ -62,16 +64,18 @@ class TraceabilityDeps:
     section_ids: tuple[str, ...]
 
 
-async def _drain_events(
-    _ctx: RunContext[DepsT], events: AsyncIterable[AgentStreamEvent]
-) -> None:
-    """Use streamed model requests while retaining agent.run()'s retry graph.
+@dataclass
+class WriterDeps:
+    module: Module
+    epics: list[Epic] = field(default_factory=list[Epic])
+    ambiguities: list[str] = field(default_factory=list[str])
 
-    The pinned run_stream() cannot retry output validators. Draining the events
-    is intentional: POST /generate remains synchronous for its caller.
-    """
-    async for _ in events:
-        pass
+    def draft(self) -> ModuleDraft:
+        return ModuleDraft(
+            module_id=self.module.module_id,
+            epics=self.epics,
+            ambiguities=self.ambiguities,
+        )
 
 
 def _output_rejection(stage: str, exc: UnexpectedModelBehavior) -> PipelineError:
@@ -85,7 +89,6 @@ def make_planner() -> Agent[PlannerDeps, ModulePlanList]:
         output_type=ModulePlanList,
         deps_type=PlannerDeps,
         system_prompt=prompts.PLANNER_SYSTEM,
-        model_settings=make_model_settings(),
         retries=MAX_OUTPUT_RETRIES,
     )
 
@@ -102,25 +105,70 @@ def make_planner() -> Agent[PlannerDeps, ModulePlanList]:
     return planner
 
 
-def make_writer() -> Agent[TraceabilityDeps, ModuleDraft]:
+def make_writer() -> Agent[WriterDeps, WriterCompletion]:
     writer = Agent(
         make_model(settings.model_name),
-        output_type=ModuleDraft,
-        deps_type=TraceabilityDeps,
+        output_type=WriterCompletion,
+        deps_type=WriterDeps,
         system_prompt=prompts.WRITER_SYSTEM,
-        model_settings=make_model_settings(),
         retries=MAX_OUTPUT_RETRIES,
     )
 
-    @writer.output_validator
-    def validate_traceability(
-        ctx: RunContext[TraceabilityDeps], draft: ModuleDraft
-    ) -> ModuleDraft:
+    @writer.tool(sequential=True)
+    def start_epic(ctx: RunContext[WriterDeps], details: EpicInput) -> str:
+        """Start an Epic with metadata only; attach stories with add_story."""
+        if any(epic.epic_ref == details.epic_ref for epic in ctx.deps.epics):
+            raise ModelRetry(
+                f"Epic {details.epic_ref!r} already exists; use add_story or a new epic_ref."
+            )
+        ctx.deps.epics.append(
+            Epic(
+                epic_ref=details.epic_ref,
+                title=details.title,
+                description=details.description,
+                acceptance=details.acceptance,
+                source_ref=details.source_ref,
+            )
+        )
+        return f"Started Epic {details.epic_ref}; continue with add_story."
+
+    @writer.tool(sequential=True)
+    def add_story(ctx: RunContext[WriterDeps], epic_ref: str, story: UserStory) -> str:
+        """Attach one UserStory to an existing Epic."""
+        epic = next(
+            (epic for epic in ctx.deps.epics if epic.epic_ref == epic_ref), None
+        )
+        if epic is None:
+            raise ModelRetry(f"Unknown epic_ref {epic_ref!r}; call start_epic first.")
+        if any(existing.title == story.title for existing in epic.stories):
+            raise ModelRetry(
+                f"Story {story.title!r} already exists in {epic_ref}; do not duplicate it."
+            )
         try:
-            check_traceability(draft, ctx.deps.section_ids)
+            check_story_traceability(story, ctx.deps.module.sections)
         except TraceabilityError as exc:
             raise ModelRetry(str(exc)) from exc
-        return draft
+        epic.stories.append(story)
+        return f"Added story {story.title!r} to {epic_ref}."
+
+    @writer.tool(sequential=True)
+    def add_ambiguity(ctx: RunContext[WriterDeps], question: str) -> str:
+        """Record one implementation question left open by the sections."""
+        if not question.strip():
+            raise ModelRetry("Ambiguity question must not be empty.")
+        if question not in ctx.deps.ambiguities:
+            ctx.deps.ambiguities.append(question)
+        return "Ambiguity recorded."
+
+    @writer.output_validator
+    def validate_completion(
+        ctx: RunContext[WriterDeps], completion: WriterCompletion
+    ) -> WriterCompletion:
+        try:
+            check_traceability(ctx.deps.draft(), ctx.deps.module.sections)
+        except TraceabilityError as exc:
+            raise ModelRetry(str(exc)) from exc
+        return completion
 
     return writer
 
@@ -131,7 +179,6 @@ def make_consolidator() -> Agent[TraceabilityDeps, TicketDraft]:
         output_type=TicketDraft,
         deps_type=TraceabilityDeps,
         system_prompt=prompts.CONSOLIDATOR_SYSTEM,
-        model_settings=make_model_settings(),
         retries=MAX_OUTPUT_RETRIES,
     )
 
@@ -153,7 +200,7 @@ async def run_planner(
     sections: list[Section],
     store: RunStore,
 ) -> ModulePlanList:
-    """Stream the planner request; partition failures use ModelRetry."""
+    """Run the planner; partition failures use ModelRetry."""
     usage = RunUsage()
     try:
         result = await planner.run(
@@ -161,7 +208,6 @@ async def run_planner(
             deps=PlannerDeps(tuple(sections)),
             usage_limits=UsageLimits(request_limit=20),
             usage=usage,
-            event_stream_handler=_drain_events,
         )
         return result.output
     except UnexpectedModelBehavior as exc:
@@ -171,24 +217,28 @@ async def run_planner(
 
 
 async def run_writer(
-    writer: Agent[TraceabilityDeps, ModuleDraft],
+    writer: Agent[WriterDeps, WriterCompletion],
     module: Module,
     sections: list[Section],
     store: RunStore,
 ) -> ModuleDraft:
-    """Stream one module request; traceability failures use ModelRetry."""
+    """Accumulate one module through small tool calls."""
     by_id = {s.section_id: s for s in sections}
     module_sections = [by_id[sid] for sid in module.sections if sid in by_id]
+    deps = WriterDeps(module=module)
     usage = RunUsage()
     try:
-        result = await writer.run(
+        await writer.run(
             prompts.writer_prompt(module, module_sections),
-            deps=TraceabilityDeps(tuple(module.sections)),
-            usage_limits=UsageLimits(request_limit=30),
+            deps=deps,
+            usage_limits=UsageLimits(request_limit=settings.writer_request_limit),
             usage=usage,
-            event_stream_handler=_drain_events,
         )
-        return result.output
+        return deps.draft()
+    except UsageLimitExceeded as exc:
+        raise PipelineError(
+            f"module_writer {module.module_id}: model request limit exceeded: {exc}"
+        ) from exc
     except UnexpectedModelBehavior as exc:
         raise _output_rejection(f"module_writer {module.module_id}", exc) from exc
     finally:
@@ -201,7 +251,7 @@ async def run_consolidator(
     sections: list[Section],
     store: RunStore,
 ) -> TicketDraft:
-    """Stream consolidation and check traceability against the full TOC."""
+    """Consolidate drafts and check traceability against the full TOC."""
     all_ids = [s.section_id for s in sections]
     drafts_json = [d.model_dump_json() for d in drafts]
     usage = RunUsage()
@@ -211,7 +261,6 @@ async def run_consolidator(
             deps=TraceabilityDeps(tuple(all_ids)),
             usage_limits=UsageLimits(request_limit=20),
             usage=usage,
-            event_stream_handler=_drain_events,
         )
         return result.output
     except UnexpectedModelBehavior as exc:

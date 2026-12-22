@@ -1,33 +1,31 @@
-"""Streaming and native output retries: deterministic, no LLM or services.
+"""Native retries and writer tool calls: deterministic, no LLM or services.
 
-FunctionModel fails the test if the non-streaming transport is used. The
-first streamed output violates an invariant and the next one corrects it,
-proving that pydantic-ai sends the validator feedback back to the model.
+FunctionModel only implements non-streaming requests. Scripted tool calls prove
+that the writer accumulates drafts through small steps and that pydantic-ai
+sends validation feedback back to the model.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, TypeAdapter
-from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.models.function import (
-    AgentInfo,
-    DeltaToolCall,
-    DeltaToolCalls,
-    FunctionModel,
-)
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.agent.schemas import (
     Epic,
+    EpicInput,
     Module,
     ModuleDraft,
     ModulePlanList,
     Section,
     TicketDraft,
     UserStory,
+    WriterCompletion,
 )
 from app.pipeline import (
     PipelineError,
@@ -38,39 +36,66 @@ from app.pipeline import (
     run_planner,
     run_writer,
 )
+from app.config import settings
 from app.runs import RunStore, StageUsage
 
 FP = "f" * 64
 _UsageAdapter: TypeAdapter[dict[str, StageUsage]] = TypeAdapter(dict[str, StageUsage])
 
 
-def _streaming_model(
-    outputs: Sequence[BaseModel], calls: list[list[ModelMessage]]
+@dataclass(frozen=True)
+class _ScriptedCall:
+    tool: str | None  # None selects the agent's final output tool.
+    args: BaseModel
+
+
+class _EpicCall(BaseModel):
+    details: EpicInput
+
+
+class _StoryCall(BaseModel):
+    epic_ref: str
+    story: UserStory
+
+
+class _AmbiguityCall(BaseModel):
+    question: str
+
+
+def _tool(name: str, args: BaseModel) -> _ScriptedCall:
+    return _ScriptedCall(tool=name, args=args)
+
+
+def _final(args: BaseModel) -> _ScriptedCall:
+    return _ScriptedCall(tool=None, args=args)
+
+
+def _scripted_model(
+    script: Sequence[_ScriptedCall], calls: list[list[ModelMessage]]
 ) -> FunctionModel:
-    """Return each structured output on a streamed request, repeating the last."""
-    assert outputs
+    """Return scripted tool calls on non-streamed requests, repeating the last."""
+    assert script
 
-    def nonstream(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-        raise AssertionError("the non-streaming transport must not be used")
-
-    async def stream(
-        messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[DeltaToolCalls]:
+    def nonstream(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         calls.append(list(messages))
-        assert info.model_settings is not None
-        headers = info.model_settings.get("extra_headers", {})
-        assert headers.get("x-litellm-keepalive-seconds") == "15"
-        output = outputs[min(len(calls) - 1, len(outputs) - 1)]
-        assert info.output_tools
-        yield {
-            0: DeltaToolCall(
-                name=info.output_tools[0].name,
-                json_args=output.model_dump_json(),
-                tool_call_id=f"call-{len(calls)}",
-            )
-        }
+        call = script[min(len(calls) - 1, len(script) - 1)]
+        if call.tool is None:
+            assert info.output_tools
+            tool_name = info.output_tools[0].name
+        else:
+            assert any(tool.name == call.tool for tool in info.function_tools)
+            tool_name = call.tool
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name=tool_name,
+                    args=call.args.model_dump_json(),
+                    tool_call_id=f"call-{len(calls)}",
+                )
+            ]
+        )
 
-    return FunctionModel(nonstream, stream_function=stream)
+    return FunctionModel(nonstream)
 
 
 def _inject_model(monkeypatch: pytest.MonkeyPatch, model: FunctionModel) -> None:
@@ -102,6 +127,10 @@ def _plan(section_id: str) -> ModulePlanList:
     )
 
 
+def _story(source_ref: str) -> UserStory:
+    return UserStory(title="Upload", source_ref=[source_ref])
+
+
 def _draft(source_ref: str) -> ModuleDraft:
     return ModuleDraft(
         module_id="m2",
@@ -109,7 +138,7 @@ def _draft(source_ref: str) -> ModuleDraft:
             Epic(
                 epic_ref="m2-1",
                 title="Ingestion",
-                stories=[UserStory(title="Upload", source_ref=[source_ref])],
+                stories=[_story(source_ref)],
             )
         ],
     )
@@ -119,6 +148,19 @@ def _ticket(source_ref: str) -> TicketDraft:
     return TicketDraft(epics=_draft(source_ref).epics)
 
 
+def _start_epic() -> _ScriptedCall:
+    return _tool(
+        "start_epic",
+        _EpicCall(details=EpicInput(epic_ref="m2-1", title="Ingestion")),
+    )
+
+
+def _add_story(source_ref: str) -> _ScriptedCall:
+    return _tool(
+        "add_story", _StoryCall(epic_ref="m2-1", story=_story(source_ref))
+    )
+
+
 def _stage_usage(store: RunStore, stage: str) -> StageUsage:
     usage = _UsageAdapter.validate_json(
         (store.dir / "usage.json").read_text(encoding="utf-8")
@@ -126,31 +168,45 @@ def _stage_usage(store: RunStore, stage: str) -> StageUsage:
     return usage[stage]
 
 
-async def test_writer_retries_invalid_output_over_streaming(
+async def test_writer_accumulates_small_tool_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = RunStore(tmp_path, FP)
     calls: list[list[ModelMessage]] = []
-    model = _streaming_model([_draft("unknown"), _draft("s1")], calls)
+    model = _scripted_model(
+        [
+            _start_epic(),
+            _add_story("unknown"),
+            _add_story("s1"),
+            _tool(
+                "add_ambiguity",
+                _AmbiguityCall(question="What is the upload size limit?"),
+            ),
+            _final(WriterCompletion(status="complete")),
+        ],
+        calls,
+    )
     _inject_model(monkeypatch, model)
     writer = make_writer()
 
     draft = await run_writer(writer, _module(), [_section()], store)
 
+    assert draft.module_id == "m2"
     assert draft.epics[0].stories[0].source_ref == ["s1"]
-    assert len(calls) == 2
-    assert "traceability invariant violated" in repr(calls[1])
+    assert draft.ambiguities == ["What is the upload size limit?"]
+    assert len(calls) == 5
+    assert "traceability invariant violated" in repr(calls[2])
     usage = _stage_usage(store, "module:m2")
-    assert usage.attempts == 2
-    assert usage.requests == 2
+    assert usage.attempts == 5
+    assert usage.requests == 5
 
 
-async def test_writer_output_rejection_is_a_pipeline_error(
+async def test_writer_tool_rejection_is_a_pipeline_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = RunStore(tmp_path, FP)
     calls: list[list[ModelMessage]] = []
-    model = _streaming_model([_draft("unknown")], calls)
+    model = _scripted_model([_start_epic(), _add_story("unknown")], calls)
     _inject_model(monkeypatch, model)
     writer = make_writer()
 
@@ -160,18 +216,48 @@ async def test_writer_output_rejection_is_a_pipeline_error(
     assert "module_writer m2" in str(err.value)
     assert "model output rejected" in str(err.value)
     assert "traceability invariant violated" in str(err.value)
-    assert len(calls) == 3  # One initial attempt plus two native retries.
+    assert len(calls) == 4  # start_epic plus one initial story call and two retries.
     usage = _stage_usage(store, "module:m2")
-    assert usage.attempts == 3
-    assert usage.requests == 3
+    assert usage.attempts == 4
+    assert usage.requests == 4
 
 
-async def test_planner_partition_retry_uses_streaming(
+async def test_writer_request_limit_is_a_module_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "writer_request_limit", 2)
+    store = RunStore(tmp_path, FP)
+    calls: list[list[ModelMessage]] = []
+    model = _scripted_model(
+        [
+            _start_epic(),
+            _add_story("s1"),
+            _final(WriterCompletion(status="complete")),
+        ],
+        calls,
+    )
+    _inject_model(monkeypatch, model)
+    writer = make_writer()
+
+    with pytest.raises(PipelineError) as err:
+        await run_writer(writer, _module(), [_section()], store)
+
+    assert "module_writer m2" in str(err.value)
+    assert "model request limit exceeded" in str(err.value)
+    assert len(calls) == 2
+    usage = _stage_usage(store, "module:m2")
+    assert usage.attempts == 2
+    assert usage.requests == 2
+
+
+async def test_planner_partition_retry_uses_native_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = RunStore(tmp_path, FP)
     calls: list[list[ModelMessage]] = []
-    model = _streaming_model([_plan("unknown"), _plan("s1")], calls)
+    model = _scripted_model(
+        [_final(_plan("unknown")), _final(_plan("s1"))], calls
+    )
     _inject_model(monkeypatch, model)
     planner = make_planner()
 
@@ -183,12 +269,14 @@ async def test_planner_partition_retry_uses_streaming(
     assert _stage_usage(store, "plan").attempts == 2
 
 
-async def test_consolidator_traceability_retry_uses_streaming(
+async def test_consolidator_traceability_retry_uses_native_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = RunStore(tmp_path, FP)
     calls: list[list[ModelMessage]] = []
-    model = _streaming_model([_ticket("unknown"), _ticket("s1")], calls)
+    model = _scripted_model(
+        [_final(_ticket("unknown")), _final(_ticket("s1"))], calls
+    )
     _inject_model(monkeypatch, model)
     consolidator = make_consolidator()
 

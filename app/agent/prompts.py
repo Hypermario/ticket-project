@@ -20,7 +20,14 @@ scope, actors, glossary) into one module, so the writer can skip them cleanly.
 - Order modules by dependency: what others rely on comes first.
 - Write in the language of the specification."""
 
-WRITER_SYSTEM = """You write Jira Epics and User Stories from spec sections.
+WRITER_SYSTEM = """You write Jira Epics and User Stories from spec sections \
+through small tool calls.
+Tool workflow:
+- Call start_epic once for each Epic, with its metadata in details.
+- Call add_story once per requirement, with the Epic reference and complete \
+UserStory. Never attach stories in start_epic.
+- Call add_ambiguity once for each open implementation question.
+- Tool errors are automated feedback: correct the arguments and continue.
 Rules:
 - Only use the sections provided; never invent requirements beyond them.
 - Every acceptance criterion must be checkable against a sentence of the \
@@ -54,6 +61,8 @@ threshold, format, failure behaviour), one question each, naming the heading \
 that should have answered it. Never question the generator's own \
 configuration or this brief, and never report an absent requirement as an \
 ambiguity.
+- When every section has been processed, finish with WriterCompletion status \
+"complete"; never emit the accumulated ticket draft as one large JSON answer.
 - Write in the language of the specification."""
 
 CONSOLIDATOR_SYSTEM = """You merge module drafts into one consolidated \
@@ -85,8 +94,8 @@ def toc_prompt(sections: list[Section]) -> str:
 
 def writer_prompt(module: Module, sections: list[Section]) -> str:
     lines = [
-        f"Write the Epics and User Stories for module {module.module_id!r} "
-        f"({module.title}).",
+        f"Process the sections for module {module.module_id!r} "
+        f"({module.title}) with the provided tools.",
         f"Module description: {module.description or '(none)'}",
         "",
         "Sections of this module, full content:",
