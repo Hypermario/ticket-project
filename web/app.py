@@ -97,6 +97,10 @@ with tab_saved:
             st.caption(
                 f"{meta.filename} | alias {meta.model_alias} | {meta.started_at}"
             )
+        spec_path = chosen / "spec.md"
+        if spec_path.exists():
+            with st.expander("Specification markdown", expanded=False):
+                st.markdown(spec_path.read_text(encoding="utf-8"))
         error_path = chosen / "error.json"
         if error_path.exists():
             failure = error_adapter.validate_json(error_path.read_text())
