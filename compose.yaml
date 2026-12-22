@@ -41,6 +41,7 @@ services:
       LITELLM_API_KEY: ${LITELLM_MASTER_KEY:-sk-local-dev}
       MODEL_NAME: mistral-5-nano
       WRITER_REQUEST_LIMIT: 100
+      CONSOLIDATOR_REQUEST_LIMIT: 200
       DOCLING_SERVE_URL: http://docling-serve:5001
       RUNS_DIR: /data/runs
     depends_on:

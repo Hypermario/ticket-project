@@ -66,7 +66,15 @@ ambiguity.
 - Write in the language of the specification."""
 
 CONSOLIDATOR_SYSTEM = """You merge module drafts into one consolidated \
-ticket set.
+ticket set through small tool calls.
+Tool workflow:
+- Call start_epic once for each surviving Epic, with its merged metadata in \
+details. Do not start redundant Epics.
+- Call add_story once per distinct story, with the surviving Epic reference \
+and complete UserStory. Never attach stories in start_epic.
+- Call add_ambiguity once for each merged open question, with its question \
+and context.
+- Tool errors are automated feedback: correct the arguments and continue.
 Rules:
 - Merge redundant Epics; keep the most precise title and description; union \
 their acceptance criteria and source_ref values.
@@ -75,6 +83,9 @@ their acceptance criteria and source_ref values.
 - Carry over the ambiguities reported by the module drafts; merge those that \
 ask the same question, drop any the sections already answer, and add the ones \
 raised by contradictory inputs instead of silently deciding.
+- When every draft has been processed, finish with ConsolidatorCompletion \
+status "complete"; never emit the accumulated ticket draft as one large JSON \
+answer.
 - Write in the language of the specification."""
 
 
@@ -109,6 +120,7 @@ def writer_prompt(module: Module, sections: list[Section]) -> str:
 
 def consolidator_prompt(drafts_json: list[str]) -> str:
     return (
-        "Merge the following module drafts into one consolidated ticket set.\n"
+        "Merge the following module drafts into one consolidated ticket set "
+        "with the provided tools.\n"
         "Module drafts as JSON:\n\n" + "\n\n".join(drafts_json)
     )

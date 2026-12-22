@@ -17,13 +17,14 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.agent.schemas import (
+    Ambiguity,
+    ConsolidatorCompletion,
     Epic,
     EpicInput,
     Module,
     ModuleDraft,
     ModulePlanList,
     Section,
-    TicketDraft,
     UserStory,
     WriterCompletion,
 )
@@ -142,10 +143,6 @@ def _draft(source_ref: str) -> ModuleDraft:
             )
         ],
     )
-
-
-def _ticket(source_ref: str) -> TicketDraft:
-    return TicketDraft(epics=_draft(source_ref).epics)
 
 
 def _start_epic() -> _ScriptedCall:
@@ -269,13 +266,26 @@ async def test_planner_partition_retry_uses_native_retries(
     assert _stage_usage(store, "plan").attempts == 2
 
 
-async def test_consolidator_traceability_retry_uses_native_retries(
+async def test_consolidator_tool_calls_accumulate_and_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = RunStore(tmp_path, FP)
     calls: list[list[ModelMessage]] = []
     model = _scripted_model(
-        [_final(_ticket("unknown")), _final(_ticket("s1"))], calls
+        [
+            _start_epic(),
+            _add_story("unknown"),
+            _add_story("s1"),
+            _tool(
+                "add_ambiguity",
+                Ambiguity(
+                    question="Which channels?",
+                    context="Raised by two module drafts.",
+                ),
+            ),
+            _final(ConsolidatorCompletion(status="complete")),
+        ],
+        calls,
     )
     _inject_model(monkeypatch, model)
     consolidator = make_consolidator()
@@ -283,6 +293,42 @@ async def test_consolidator_traceability_retry_uses_native_retries(
     ticket = await run_consolidator(consolidator, [_draft("s1")], [_section()], store)
 
     assert ticket.epics[0].stories[0].source_ref == ["s1"]
+    assert ticket.ambiguities == [
+        Ambiguity(
+            question="Which channels?",
+            context="Raised by two module drafts.",
+        )
+    ]
+    assert len(calls) == 5
+    assert "traceability invariant violated" in repr(calls[2])
+    usage = _stage_usage(store, "consolidate")
+    assert usage.attempts == 5
+    assert usage.requests == 5
+
+
+async def test_consolidator_request_limit_is_a_pipeline_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "consolidator_request_limit", 2)
+    store = RunStore(tmp_path, FP)
+    calls: list[list[ModelMessage]] = []
+    model = _scripted_model(
+        [
+            _start_epic(),
+            _add_story("s1"),
+            _final(ConsolidatorCompletion(status="complete")),
+        ],
+        calls,
+    )
+    _inject_model(monkeypatch, model)
+    consolidator = make_consolidator()
+
+    with pytest.raises(PipelineError) as err:
+        await run_consolidator(consolidator, [_draft("s1")], [_section()], store)
+
+    assert "consolidator" in str(err.value)
+    assert "model request limit exceeded" in str(err.value)
     assert len(calls) == 2
-    assert "traceability invariant violated" in repr(calls[1])
-    assert _stage_usage(store, "consolidate").attempts == 2
+    usage = _stage_usage(store, "consolidate")
+    assert usage.attempts == 2
+    assert usage.requests == 2

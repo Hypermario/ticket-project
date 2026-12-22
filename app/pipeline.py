@@ -31,6 +31,8 @@ from app.agent.invariants import (
 )
 from app.agent.models import make_model
 from app.agent.schemas import (
+    Ambiguity,
+    ConsolidatorCompletion,
     Epic,
     EpicInput,
     GenerateResponse,
@@ -59,9 +61,14 @@ class PlannerDeps:
     sections: tuple[Section, ...]
 
 
-@dataclass(frozen=True)
-class TraceabilityDeps:
+@dataclass
+class ConsolidatorDeps:
     section_ids: tuple[str, ...]
+    epics: list[Epic] = field(default_factory=list[Epic])
+    ambiguities: list[Ambiguity] = field(default_factory=list[Ambiguity])
+
+    def draft(self) -> TicketDraft:
+        return TicketDraft(epics=self.epics, ambiguities=self.ambiguities)
 
 
 @dataclass
@@ -173,24 +180,74 @@ def make_writer() -> Agent[WriterDeps, WriterCompletion]:
     return writer
 
 
-def make_consolidator() -> Agent[TraceabilityDeps, TicketDraft]:
+def make_consolidator() -> Agent[ConsolidatorDeps, ConsolidatorCompletion]:
     consolidator = Agent(
         make_model(settings.model_name),
-        output_type=TicketDraft,
-        deps_type=TraceabilityDeps,
+        output_type=ConsolidatorCompletion,
+        deps_type=ConsolidatorDeps,
         system_prompt=prompts.CONSOLIDATOR_SYSTEM,
         retries=MAX_OUTPUT_RETRIES,
     )
 
-    @consolidator.output_validator
-    def validate_traceability(
-        ctx: RunContext[TraceabilityDeps], draft: TicketDraft
-    ) -> TicketDraft:
+    @consolidator.tool(sequential=True)
+    def start_epic(ctx: RunContext[ConsolidatorDeps], details: EpicInput) -> str:
+        """Start a surviving Epic with merged metadata; attach stories separately."""
+        if any(epic.epic_ref == details.epic_ref for epic in ctx.deps.epics):
+            raise ModelRetry(
+                f"Epic {details.epic_ref!r} already exists; use add_story or a new epic_ref."
+            )
+        ctx.deps.epics.append(
+            Epic(
+                epic_ref=details.epic_ref,
+                title=details.title,
+                description=details.description,
+                acceptance=details.acceptance,
+                source_ref=details.source_ref,
+            )
+        )
+        return f"Started Epic {details.epic_ref}; continue with add_story."
+
+    @consolidator.tool(sequential=True)
+    def add_story(
+        ctx: RunContext[ConsolidatorDeps], epic_ref: str, story: UserStory
+    ) -> str:
+        """Attach one distinct UserStory to a surviving Epic."""
+        epic = next(
+            (epic for epic in ctx.deps.epics if epic.epic_ref == epic_ref), None
+        )
+        if epic is None:
+            raise ModelRetry(f"Unknown epic_ref {epic_ref!r}; call start_epic first.")
+        if any(existing.title == story.title for existing in epic.stories):
+            raise ModelRetry(
+                f"Story {story.title!r} already exists in {epic_ref}; do not duplicate it."
+            )
         try:
-            check_traceability(draft, ctx.deps.section_ids)
+            check_story_traceability(story, ctx.deps.section_ids)
         except TraceabilityError as exc:
             raise ModelRetry(str(exc)) from exc
-        return draft
+        epic.stories.append(story)
+        return f"Added story {story.title!r} to {epic_ref}."
+
+    @consolidator.tool(sequential=True)
+    def add_ambiguity(
+        ctx: RunContext[ConsolidatorDeps], question: str, context: str = ""
+    ) -> str:
+        """Record one merged ambiguity with its consolidation context."""
+        if not question.strip():
+            raise ModelRetry("Ambiguity question must not be empty.")
+        if not any(existing.question == question for existing in ctx.deps.ambiguities):
+            ctx.deps.ambiguities.append(Ambiguity(question=question, context=context))
+        return "Ambiguity recorded."
+
+    @consolidator.output_validator
+    def validate_completion(
+        ctx: RunContext[ConsolidatorDeps], completion: ConsolidatorCompletion
+    ) -> ConsolidatorCompletion:
+        try:
+            check_traceability(ctx.deps.draft(), ctx.deps.section_ids)
+        except TraceabilityError as exc:
+            raise ModelRetry(str(exc)) from exc
+        return completion
 
     return consolidator
 
@@ -246,23 +303,29 @@ async def run_writer(
 
 
 async def run_consolidator(
-    consolidator: Agent[TraceabilityDeps, TicketDraft],
+    consolidator: Agent[ConsolidatorDeps, ConsolidatorCompletion],
     drafts: list[ModuleDraft],
     sections: list[Section],
     store: RunStore,
 ) -> TicketDraft:
-    """Consolidate drafts and check traceability against the full TOC."""
-    all_ids = [s.section_id for s in sections]
+    """Accumulate one consolidated draft through small tool calls."""
     drafts_json = [d.model_dump_json() for d in drafts]
+    deps = ConsolidatorDeps(
+        section_ids=tuple(s.section_id for s in sections)
+    )
     usage = RunUsage()
     try:
-        result = await consolidator.run(
+        await consolidator.run(
             prompts.consolidator_prompt(drafts_json),
-            deps=TraceabilityDeps(tuple(all_ids)),
-            usage_limits=UsageLimits(request_limit=20),
+            deps=deps,
+            usage_limits=UsageLimits(
+                request_limit=settings.consolidator_request_limit
+            ),
             usage=usage,
         )
-        return result.output
+        return deps.draft()
+    except UsageLimitExceeded as exc:
+        raise PipelineError(f"consolidator: model request limit exceeded: {exc}") from exc
     except UnexpectedModelBehavior as exc:
         raise _output_rejection("consolidator", exc) from exc
     finally:

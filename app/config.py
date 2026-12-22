@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     # Generation fan-out
     max_concurrent_modules: int = 4
     writer_request_limit: int = 100  # Cap for the writer's small tool-call steps
+    consolidator_request_limit: int = 200  # Cap for consolidation tool-call steps
 
     # Run persistence: every run is saved once, audited from disk afterwards
     runs_dir: Path = Path("runs")

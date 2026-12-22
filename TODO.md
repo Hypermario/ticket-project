@@ -22,7 +22,8 @@ order. Deviations taken for the MVP are recorded here too.
       partition and traceability are unchanged.
 - [x] Pipeline: planner (ModulePlanList, partition-checked, 3 attempts) ->
       writer fan-out (Semaphore, traceability-checked, failed modules do not
-      block) -> consolidator (TicketDraft, final traceability check).
+      block) -> consolidator (tool-call accumulation, full-TOC traceability
+      check).
 - [x] Run persistence (credits rule): every run saved progressively to
       RUNS_DIR (binded ./runs): request, spec.md, sections, plan,
       drafts/{module}.json, result.json, error.json with the failing stage.
@@ -85,8 +86,8 @@ order. Deviations taken for the MVP are recorded here too.
 - [ ] Agents read sections through LocalWorkspace + FileSystem (bounded
       read access, per-section markdown files) instead of inline prompts,
       when specs get too large for prompt-only input. Acceptance test 2.
-- [ ] ToolBudgets(total=40) on the consolidator once it has tools
-      (search_context); acceptance test 5.
+- [ ] ToolBudgets(total=40) on the consolidator's future search_context tool;
+      acceptance test 5.
 - [ ] CSV export: deterministic, read from the database by job_id (never LLM
       arguments), UTF-8 BOM, Epic Name / Epic Link / Parent columns,
       sha256 fingerprint idempotence.

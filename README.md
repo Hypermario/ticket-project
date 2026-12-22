@@ -8,13 +8,14 @@ POST /generate   (multipart, field: spec, .docx only)
   -> sections (docling-serve conversion, stable section ids)
   -> planner: ModulePlanList (partition-checked in code)
   -> module_writer fan-out: one run per module (traceability-checked)
-  -> consolidator: TicketDraft (final traceability check)
+  -> consolidator: TicketDraft (tool calls, full-TOC traceability check)
   -> JSON response: consolidated draft + sections + warnings
 ```
 
-The writer prototype accumulates each module through sequential `start_epic`,
-`add_story`, and `add_ambiguity` tool calls instead of one large JSON answer.
-`WRITER_REQUEST_LIMIT` caps model requests per module (default 100).
+The writer and consolidator accumulate their drafts through sequential
+`start_epic`, `add_story`, and `add_ambiguity` tool calls instead of one large
+JSON answer. `WRITER_REQUEST_LIMIT` caps model requests per module (default
+100); `CONSOLIDATOR_REQUEST_LIMIT` caps consolidation requests (default 200).
 
 No database, no polling, no status endpoint. See AGENTS.md for the working
 rules and TODO.md for the roadmap (persistence, RAG, clarification loop,

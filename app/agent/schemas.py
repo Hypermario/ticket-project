@@ -101,6 +101,14 @@ class WriterCompletion(BaseModel):
     status: Literal["complete"]
 
 
+class ConsolidatorCompletion(BaseModel):
+    """Small final output emitted after the consolidator's tool workflow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["complete"]
+
+
 class Ambiguity(BaseModel):
     """Clarification point compiled at consolidation."""
 

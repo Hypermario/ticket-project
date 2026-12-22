@@ -56,7 +56,7 @@ Rules:
 | Phase 0, context prefixes | haiku | max_tokens=80, low temperature (0.0 to 0.2) | Contextual retrieval: short context per chunk |
 | Phase 1, planner | mistral-5-nano | structured output, usage_limits requests_limit=20 | Module decomposition |
 | Phase 2, module_writer | mistral-5-nano | sequential tool calls, requests_limit=100 per module | Epic and story writing per module |
-| Phase 3, consolidator | mistral-5-nano | structured output, ToolBudgets max_calls=40 | Merge, deduplication, ambiguities |
+| Phase 3, consolidator | mistral-5-nano | sequential tool calls, request_limit=200 | Merge, deduplication, ambiguities |
 | Phase 3, SubAgent reviews | haiku | budget per delegation | Spot checks with isolated context |
 | Phase 4, clarification resume | mistral-5-nano | same as consolidator | Revision after human answers |
 | /ask endpoint (chat) | haiku | mandatory cited answer | Q&A on spec and corpus |
@@ -99,6 +99,7 @@ Verification point: confirm the gateway forwards the dimensions parameter to the
 | INGEST_MAX_CONCURRENT_PREFIXES | 8 | Prefix semaphore |
 | MAX_CONCURRENT_MODULES | 4 | Fan-out semaphore, controlled Bedrock pressure |
 | WRITER_REQUEST_LIMIT | 100 | Per-module cap for the writer's sequential tool calls |
+| CONSOLIDATOR_REQUEST_LIMIT | 200 | Cap for the consolidator's sequential tool calls |
 | DATABASE_URL | postgresql+asyncpg://app:...@db:5432/tickets | Async SQLAlchemy |
 | SPECS_DIR | /data/specs | Agent workspace |
 
@@ -272,6 +273,7 @@ result = await durable_run(consolidator, consolidate_prompt(job, drafts), task_k
 ```
 
 - Input: the ModuleDrafts, not the spec. Merge of redundant Epics, story attachment, prioritized ambiguity compilation.
+- MVP prototype deviation (2026-12-22): the consolidator uses sequential `start_epic`, `add_story`, and `add_ambiguity` tools and returns the accumulated `ConsolidatorDeps.draft()`; `CONSOLIDATOR_REQUEST_LIMIT` defaults to 200. The single-output skeleton above is the earlier target shape.
 - search_context: cross-cutting checks (a rule cited in three modules, inter-module consistency).
 - SubAgents: targeted review of a merged Epic, isolated context, haiku model.
 
