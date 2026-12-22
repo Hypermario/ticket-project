@@ -28,6 +28,12 @@ error_adapter: TypeAdapter[RunError] = TypeAdapter(RunError)
 meta_adapter: TypeAdapter[RunMeta] = TypeAdapter(RunMeta)
 
 
+def render_specification(markdown: str) -> None:
+    if markdown:
+        with st.expander("Specification markdown", expanded=False):
+            st.markdown(markdown)
+
+
 def render(result: GenerateResponse) -> None:
     """Same rendering for a fresh run and a saved one."""
     story_count = sum(len(e.stories) for e in result.draft.epics)
@@ -79,7 +85,11 @@ with tab_generate:
                 st.error(f"API unreachable ({API_BASE_URL}): {exc}")
             else:
                 if resp.status_code == 200:
-                    render(response_adapter.validate_json(resp.text))
+                    result = response_adapter.validate_json(resp.text)
+                    render_specification(
+                        "\n\n".join(section.markdown for section in result.sections)
+                    )
+                    render(result)
                 else:
                     st.error(f"{resp.status_code}: {resp.text[:500]}")
 
@@ -99,8 +109,7 @@ with tab_saved:
             )
         spec_path = chosen / "spec.md"
         if spec_path.exists():
-            with st.expander("Specification markdown", expanded=False):
-                st.markdown(spec_path.read_text(encoding="utf-8"))
+            render_specification(spec_path.read_text(encoding="utf-8"))
         error_path = chosen / "error.json"
         if error_path.exists():
             failure = error_adapter.validate_json(error_path.read_text())
